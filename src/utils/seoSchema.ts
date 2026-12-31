@@ -2,7 +2,7 @@ import { Product, Review } from '@/types';
 
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://thepahadisher.com';
 export const SITE_NAME = 'The Pahadi Sher';
-export const SITE_LOGO = `${SITE_URL}/assets/photos/2.jpeg`;
+export const SITE_LOGO = `${SITE_URL}/icon-192x192.png`;
 export const DEFAULT_OG_IMAGE = `${SITE_URL}/assets/photos/himalayan-mountains.jpg`;
 
 /**

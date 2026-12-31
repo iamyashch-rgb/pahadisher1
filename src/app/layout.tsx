@@ -27,9 +27,13 @@ export const metadata: Metadata = {
   creator: 'The Pahadi Sher',
   publisher: 'The Pahadi Sher',
   icons: {
-    icon: [{ url: '/assets/photos/2.jpeg', type: 'image/jpeg' }],
-    shortcut: '/assets/photos/2.jpeg',
-    apple: '/assets/photos/2.jpeg',
+    icon: [
+      { url: '/favicon-48x48.png', sizes: '48x48', type: 'image/png' },
+      { url: '/favicon-96x96.png', sizes: '96x96', type: 'image/png' },
+      { url: '/icon-192x192.png', sizes: '192x192', type: 'image/png' },
+    ],
+    shortcut: '/favicon-48x48.png',
+    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
   },
   alternates: {
     canonical: SITE_URL,
