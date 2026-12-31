@@ -11,19 +11,26 @@ export default function AdminPaymentsPage() {
   const transactions = useMemo(() => {
     return (orders || []).map((order) => {
       const isRazorpay = order.paymentMethod?.toLowerCase().includes('razorpay');
+      const verifiedEvent = order.timeline?.find((evt) =>
+        evt.description?.includes('Payment ID:')
+      );
+      const paymentIdMatch = verifiedEvent?.description?.match(/Payment ID:\s*([^\s|]+)/);
+      const realPaymentId = paymentIdMatch?.[1];
       return {
-        id: isRazorpay ? `pay_${order.id}` : `cod_${order.id}`,
+        id: realPaymentId || (isRazorpay ? `pay_${order.id}` : `cod_${order.id}`),
         orderId: order.orderNumber || order.id,
         customer: order.customerName || 'Customer',
         gateway: order.paymentMethod || (isRazorpay ? 'Razorpay (UPI / Cards / NetBanking)' : 'Cash on Delivery (COD)'),
         amount: order.totalAmount || 0,
-        status: order.paymentStatus === 'Paid' 
-          ? 'Captured & Verified' 
-          : order.paymentStatus === 'Refunded' 
-          ? 'Refund Processed' 
+        status: order.paymentStatus === 'Paid'
+          ? 'Captured & Verified'
+          : order.paymentStatus === 'Refunded'
+          ? 'Refund Processed'
+          : realPaymentId
+          ? 'Advance Paid • Balance COD'
           : 'Pending Collection at Delivery',
         date: order.date || '2026',
-        signatureVerified: isRazorpay && order.paymentStatus === 'Paid'
+        signatureVerified: Boolean(realPaymentId) || (isRazorpay && order.paymentStatus === 'Paid')
       };
     });
   }, [orders]);

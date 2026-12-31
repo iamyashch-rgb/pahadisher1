@@ -99,6 +99,10 @@ export default function CheckoutPage() {
   const [selectedShippingMethod, setSelectedShippingMethod] = useState<'standard' | 'air' | 'coldchain'>('standard');
   const [paymentMethod, setPaymentMethod] = useState<'Razorpay' | 'COD'>('Razorpay');
 
+  // Digital service detection (no physical dispatch, ₹0 shipping, direct Razorpay payment only)
+  const isServiceOnlyCart =
+    cart.length > 0 && cart.every(item => item.product.id === 'prod-razorpay-test-service-1rs');
+
   // Dynamic shipping calculation via Calculator Utility
   const shippingResult = calculateShipping(
     address.pincode,
@@ -108,9 +112,15 @@ export default function CheckoutPage() {
     selectedShippingMethod
   );
 
-  const calculatedShippingFee = paymentMethod === 'Razorpay' ? 0 : shippingResult.finalShippingCost;
-  const isCodAllowed = shippingResult.isCodAvailable;
+  const calculatedShippingFee = (isServiceOnlyCart || paymentMethod === 'Razorpay') ? 0 : shippingResult.finalShippingCost;
+  const isCodAllowed = isServiceOnlyCart ? false : shippingResult.isCodAvailable;
   const codHandlingFee = 0;
+
+  React.useEffect(() => {
+    if (isServiceOnlyCart && paymentMethod !== 'Razorpay') {
+      setPaymentMethod('Razorpay');
+    }
+  }, [isServiceOnlyCart, paymentMethod]);
   
   // Credit Points Redemption Calculation (1 Point = 1 Rupee, eligible if points > 999)
   const [usePoints, setUsePoints] = useState(false);
@@ -128,8 +138,6 @@ export default function CheckoutPage() {
   const grandTotal = Math.max(0, baseTotal - pointsDiscount);
   const codAdvanceAmount = Math.min(130, grandTotal);
   const codRemainingCash = Math.max(0, grandTotal - codAdvanceAmount);
-
-  const [showRazorpaySimulationModal, setShowRazorpaySimulationModal] = useState(false);
 
   // Razorpay Gateway State & Error Handling
   type PaymentStatus = 'idle' | 'creating_order' | 'checkout_open' | 'verifying' | 'failed' | 'cancelled' | 'success';
@@ -206,9 +214,10 @@ export default function CheckoutPage() {
     try {
       // Step 1: Dynamically load official Razorpay SDK script
       const scriptLoaded = await loadRazorpayScript();
-      if (!scriptLoaded && typeof window.Razorpay === 'undefined') {
-        setShowRazorpaySimulationModal(true);
-        setPaymentStatus('idle');
+      if (!scriptLoaded || typeof window.Razorpay === 'undefined') {
+        releaseStock(cartItems);
+        setPaymentError('Unable to load Razorpay Checkout SDK. Please check your internet connection or disable ad-blockers and retry.');
+        setPaymentStatus('failed');
         return;
       }
 
@@ -222,12 +231,13 @@ export default function CheckoutPage() {
           customerName: customer.fullName,
           customerEmail: customer.email,
           customerPhone: customer.phone,
+          isCodAdvance,
           items: cart.map(i => ({ id: i.product.id, quantity: i.quantity }))
         })
       });
 
       const data = await res.json();
-      if (!data.success || !data.orderId) {
+      if (!res.ok || !data.success || !data.orderId || !data.keyId) {
         releaseStock(cartItems);
         setPaymentError(data.error || 'Server failed to initialize Razorpay order');
         setPaymentStatus('failed');
@@ -238,11 +248,15 @@ export default function CheckoutPage() {
 
       // Step 3: Open Official Razorpay Checkout Modal
       const options = {
-        key: data.keyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_pahadi_sher_2026',
+        key: data.keyId,
         amount: data.amount,
         currency: data.currency || 'INR',
         name: 'THE PAHADI SHER',
-        description: isCodAdvance ? `₹130 Advance Payment for COD Order (Balance ₹${codRemainingCash} on Delivery)` : '100% Pure Himalayan Essentials',
+        description: isServiceOnlyCart
+          ? '₹1 Payment Verification Service — No Physical Dispatch'
+          : isCodAdvance
+          ? `₹${amountToCharge} Advance Payment for COD Order (Balance ₹${codRemainingCash} on Delivery)`
+          : '100% Pure Himalayan Essentials',
         image: 'https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?auto=format&fit=crop&w=200&q=80',
         order_id: data.orderId,
         prefill: {
@@ -268,19 +282,26 @@ export default function CheckoutPage() {
               body: JSON.stringify({
                 razorpay_payment_id: response.razorpay_payment_id,
                 razorpay_order_id: response.razorpay_order_id,
-                razorpay_signature: response.razorpay_signature || `simulated_valid_${Date.now()}`
+                razorpay_signature: response.razorpay_signature
               })
             });
 
             const verifyData = await verifyRes.json();
 
-            if (verifyData.success && verifyData.verified) {
+            if (verifyRes.ok && verifyData.success && verifyData.verified) {
               // Server Signature Verified! Commit reservation & finalize order
               commitReservation(cartItems, verifyData.orderNumber);
-              const payMethodName = isCodAdvance 
-                ? `Cash on Delivery (₹130 Advance Paid via Razorpay, ₹${codRemainingCash} Due on Delivery)` 
+              const payMethodName = isCodAdvance
+                ? `Cash on Delivery (₹${amountToCharge} Advance Paid via Razorpay, ₹${codRemainingCash} Due on Delivery)`
                 : 'Razorpay (UPI / Cards / NetBanking)';
-              finalizeOrder(payMethodName as any, verifyData.orderNumber, verifyData.paymentId);
+              finalizeOrder(
+                payMethodName as any,
+                verifyData.orderNumber,
+                verifyData.paymentId,
+                verifyData.orderId,
+                verifyData.trackingNumber,
+                verifyData.orderVerificationToken
+              );
             } else {
               // Signature Verification Failed! Release reserved stock
               releaseStock(cartItems);
@@ -302,19 +323,13 @@ export default function CheckoutPage() {
         }
       };
 
-      if (window.Razorpay) {
-        const razorpayInstance = new window.Razorpay(options);
-        razorpayInstance.on('payment.failed', function (response: any) {
-          releaseStock(cartItems);
-          setPaymentStatus('failed');
-          setPaymentError(`Payment Failed: ${response.error?.description || 'Transaction declined'}`);
-        });
-        razorpayInstance.open();
-      } else {
-        // Fallback simulation modal if script unavailable
-        setShowRazorpaySimulationModal(true);
-        setPaymentStatus('idle');
-      }
+      const razorpayInstance = new window.Razorpay(options);
+      razorpayInstance.on('payment.failed', function (response: any) {
+        releaseStock(cartItems);
+        setPaymentStatus('failed');
+        setPaymentError(`Payment Failed: ${response.error?.description || 'Transaction declined'}`);
+      });
+      razorpayInstance.open();
     } catch (err: any) {
       releaseStock(cartItems);
       console.error('Razorpay payment error:', err);
@@ -323,9 +338,19 @@ export default function CheckoutPage() {
     }
   };
 
-  const finalizeOrder = (method: Order['paymentMethod'], customOrderNum?: string, paymentId?: string) => {
+  const finalizeOrder = (
+    method: Order['paymentMethod'],
+    customOrderNum?: string,
+    paymentId?: string,
+    razorpayOrderId?: string,
+    customTrackingNumber?: string,
+    orderVerificationToken?: string
+  ) => {
     setPaymentStatus('verifying');
-    const orderNumber = customOrderNum || `TPS-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+    const orderNumber = customOrderNum || `TPS-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const trackingNumber = isServiceOnlyCart
+      ? 'NO-DISPATCH-SERVICE'
+      : customTrackingNumber || `TPS-EXP-${Math.floor(100000 + Math.random() * 900000)}`;
 
     // 1. Reduce inventory in store ONLY AFTER payment verification
     reduceInventory(
@@ -365,7 +390,19 @@ export default function CheckoutPage() {
       status: 'Processing',
       paymentMethod: method,
       paymentStatus: method.startsWith('Razorpay') ? 'Paid' : 'Pending',
-      trackingNumber: `TPS-EXP-${Math.floor(100000 + Math.random() * 900000)}`
+      trackingNumber,
+      timeline: paymentId ? [
+        {
+          id: `evt-${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          status: method.startsWith('Razorpay') ? 'Paid' : 'Processing',
+          title: method.startsWith('Razorpay')
+            ? 'Razorpay Payment Verified'
+            : 'COD Advance Payment Verified',
+          description: `Payment ID: ${paymentId}${razorpayOrderId ? ` | Order ID: ${razorpayOrderId}` : ''} (HMAC-SHA256 Verified)`,
+          actor: 'System (Razorpay Verification)'
+        }
+      ] : undefined
     };
 
     // 3. Process Credit Points: Redemption & Earning
@@ -386,12 +423,20 @@ export default function CheckoutPage() {
       );
     }
 
-    addNewOrder(newOrder);
+    addNewOrder(newOrder, orderVerificationToken);
     clearCart();
     setPaymentStatus('success');
 
     setTimeout(() => {
-      window.location.href = `/confirmation?orderNumber=${newOrder.orderNumber}&total=${newOrder.totalAmount}&email=${encodeURIComponent(newOrder.email)}`;
+      const params = new URLSearchParams({
+        orderNumber: newOrder.orderNumber,
+        total: String(newOrder.totalAmount),
+        email: newOrder.email,
+        trackingNumber
+      });
+      if (paymentId) params.set('paymentId', paymentId);
+      if (isServiceOnlyCart) params.set('isService', 'true');
+      window.location.href = `/confirmation?${params.toString()}`;
     }, 800);
   };
 
@@ -773,6 +818,24 @@ export default function CheckoutPage() {
                   </div>
 
                   {/* Dynamic Estimated Delivery & Free Shipping Banner */}
+                  {isServiceOnlyCart ? (
+                    <div className="bg-amber-50 border border-amber-300 p-4 rounded-2xl flex items-center justify-between text-xs text-amber-950 shadow-xs">
+                      <div className="flex items-center space-x-3">
+                        <ShieldCheck className="w-6 h-6 text-amber-700 shrink-0" />
+                        <div>
+                          <span className="font-bold block text-sm font-playfair text-amber-950">
+                            Digital Service Only — No Dispatch
+                          </span>
+                          <span className="text-[11px] text-amber-900">
+                            This is not a physical product. Nothing will be shipped or dispatched. Payment goes directly to the merchant account.
+                          </span>
+                        </div>
+                      </div>
+                      <span className="bg-emerald-100 text-emerald-900 border border-emerald-300 text-[10px] font-bold px-2.5 py-1 rounded-full shrink-0">
+                        ₹0 SHIPPING
+                      </span>
+                    </div>
+                  ) : (
                   <div className="bg-emerald-50/70 border border-emerald-200 p-4 rounded-2xl flex items-center justify-between text-xs text-emerald-900 shadow-xs">
                     <div className="flex items-center space-x-3">
                       <Truck className="w-6 h-6 text-emerald-700 shrink-0" />
@@ -793,6 +856,7 @@ export default function CheckoutPage() {
                       </span>
                     )}
                   </div>
+                  )}
 
                   <div className="space-y-3">
                     {/* Normal / Standard Delivery */}
@@ -811,19 +875,23 @@ export default function CheckoutPage() {
                         <div>
                           <div className="flex items-center space-x-2">
                             <span className="font-playfair font-bold text-pahadi-green text-sm block">
-                              Himalayan Standard Delivery ({shippingResult.matchedZone ? shippingResult.matchedZone.name : 'Standard Zone'})
+                              {isServiceOnlyCart
+                                ? 'No Physical Dispatch (Digital Service)'
+                                : `Himalayan Standard Delivery (${shippingResult.matchedZone ? shippingResult.matchedZone.name : 'Standard Zone'})`}
                             </span>
                             <span className="bg-emerald-100 text-emerald-800 text-[9px] font-bold px-2 py-0.5 rounded-full uppercase">
-                              NORMAL DELIVERY
+                              {isServiceOnlyCart ? 'DIRECT PAYMENT' : 'NORMAL DELIVERY'}
                             </span>
                           </div>
                           <span className="text-[11px] text-pahadi-charcoal-muted font-sans block mt-0.5">
-                            Glass insulated packaging • Delivered in {shippingResult.estDeliveryDays}
+                            {isServiceOnlyCart
+                              ? 'Nothing will be dispatched or delivered • Online verification service only'
+                              : `Glass insulated packaging • Delivered in ${shippingResult.estDeliveryDays}`}
                           </span>
                         </div>
                       </div>
                       <span className="font-sans text-xs font-bold text-pahadi-green shrink-0">
-                        {paymentMethod === 'Razorpay' || shippingResult.isFreeShipping ? (
+                        {isServiceOnlyCart || paymentMethod === 'Razorpay' || shippingResult.isFreeShipping ? (
                           <strong className="text-emerald-700 uppercase">FREE</strong>
                         ) : (
                           `₹${shippingResult.finalShippingCost}`
@@ -941,8 +1009,10 @@ export default function CheckoutPage() {
                             )}
                           </div>
                           <span className="text-[11px] text-pahadi-charcoal-muted font-sans block mt-1">
-                            {!isCodAllowed 
-                              ? shippingResult.codReason 
+                            {isServiceOnlyCart
+                              ? 'Not available for digital payment verification service. Payment goes directly online via Razorpay.'
+                              : !isCodAllowed
+                              ? shippingResult.codReason
                               : `Pay ₹130 advance token online to confirm dispatch. Remaining balance of ₹${codRemainingCash} is paid in cash upon delivery!`}
                           </span>
                         </div>
@@ -1226,80 +1296,6 @@ export default function CheckoutPage() {
         </div>
       </main>
 
-      {/* Razorpay Gateway Fallback Simulation Modal */}
-      <AnimatePresence>
-        {showRazorpaySimulationModal && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-pahadi-charcoal/80 backdrop-blur-md"
-          >
-            <motion.div
-              initial={{ scale: 0.95, y: 15 }}
-              animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.95, y: 15 }}
-              className="bg-white max-w-md w-full rounded-3xl p-6 space-y-5 shadow-2xl relative border-2 border-blue-600"
-            >
-              <div className="flex items-center justify-between border-b pb-3">
-                <div className="flex items-center space-x-2.5">
-                  <div className="w-8 h-8 rounded-full bg-blue-600 text-white font-bold flex items-center justify-center text-xs shadow-sm">
-                    RZP
-                  </div>
-                  <div>
-                    <h4 className="font-bold text-blue-950 text-sm">Razorpay Secure Payment Gateway</h4>
-                    <p className="text-[10px] text-gray-500">Merchant: The Pahadi Sher • Total: ₹{grandTotal}</p>
-                  </div>
-                </div>
-                <button onClick={() => setShowRazorpaySimulationModal(false)} className="p-1 text-gray-400 font-bold hover:text-black">
-                  ✕
-                </button>
-              </div>
-
-              <div className="text-center space-y-3 py-1">
-                <div className="bg-blue-50/80 p-4 rounded-2xl border border-blue-200">
-                  <span className="text-xs text-blue-900 font-bold uppercase block mb-2">Supported Options: UPI, GPay, PhonePe, Cards, NetBanking</span>
-                  <div className="w-36 h-36 bg-white mx-auto my-2 border p-2 flex flex-col items-center justify-center text-[10px] text-gray-500 font-mono rounded-xl shadow-inner">
-                    <Sparkles className="w-8 h-8 text-blue-600 mb-1" />
-                    <span>[RAZORPAY UPI QR]</span>
-                    <span className="text-[9px] text-gray-400 mt-1">₹{grandTotal}</span>
-                  </div>
-                  <p className="text-[11px] text-blue-800 font-mono font-bold">UPI ID: pay.thepahadisher@razorpay</p>
-                </div>
-
-                <div className="space-y-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowRazorpaySimulationModal(false);
-                      finalizeOrder('Razorpay (UPI / Cards / NetBanking)');
-                    }}
-                    className="w-full bg-blue-600 text-white py-3.5 rounded-xl font-bold text-xs uppercase tracking-wider hover:bg-blue-700 shadow-md transition-colors"
-                  >
-                    ✓ Complete Verified Razorpay Payment
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowRazorpaySimulationModal(false);
-                      setPaymentStatus('cancelled');
-                      setPaymentError('Razorpay payment modal closed without completing transaction.');
-                    }}
-                    className="text-xs text-gray-500 hover:underline"
-                  >
-                    Cancel Transaction
-                  </button>
-                </div>
-              </div>
-
-              <div className="text-[10px] text-gray-400 text-center border-t pt-3 flex items-center justify-center space-x-1">
-                <Lock className="w-3 h-3 text-blue-600" />
-                <span>Protected by Razorpay Server HMAC-SHA256 Signature Verification</span>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }

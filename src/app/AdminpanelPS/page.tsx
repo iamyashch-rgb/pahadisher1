@@ -89,14 +89,14 @@ export default function AdminDashboardOverview() {
 
         <div className="flex flex-wrap items-center gap-3 z-10">
           <Link
-            href="/admin/inventory"
+            href="/AdminpanelPS/inventory"
             className="bg-pahadi-gold hover:bg-yellow-400 text-pahadi-green px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider shadow-md transition-all flex items-center space-x-2"
           >
             <Zap className="w-4 h-4" />
             <span>Adjust Stock</span>
           </Link>
           <Link
-            href="/admin/orders"
+            href="/AdminpanelPS/orders"
             className="bg-white/10 hover:bg-white/20 text-white border border-white/30 px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all"
           >
             Manage Orders ({processingOrders.length} Pending)
@@ -308,7 +308,7 @@ export default function AdminDashboardOverview() {
                 <span>Top 5 Best-Selling Himalayan Products</span>
               </h3>
             </div>
-            <Link href="/admin/products" className="text-xs font-bold text-pahadi-brown hover:underline">
+            <Link href="/AdminpanelPS/products" className="text-xs font-bold text-pahadi-brown hover:underline">
               View All Products →
             </Link>
           </div>
@@ -433,7 +433,7 @@ export default function AdminDashboardOverview() {
                 <span>Inventory Status Breakdown</span>
               </h3>
             </div>
-            <Link href="/admin/inventory" className="text-xs font-bold text-pahadi-brown hover:underline">
+            <Link href="/AdminpanelPS/inventory" className="text-xs font-bold text-pahadi-brown hover:underline">
               Audit Logs →
             </Link>
           </div>
@@ -485,7 +485,7 @@ export default function AdminDashboardOverview() {
             </h3>
           </div>
           <Link
-            href="/admin/orders"
+            href="/AdminpanelPS/orders"
             className="bg-pahadi-green text-pahadi-gold px-4 py-2 rounded-xl text-xs font-bold uppercase hover:bg-pahadi-green-light transition-all shadow-sm text-center"
           >
             View All ({orders.length}) Orders →

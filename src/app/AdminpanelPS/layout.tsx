@@ -1,10 +1,18 @@
-import React from 'react';
+import type { Metadata } from 'next';
 import AdminLayout from '@/components/admin/AdminLayout';
-import { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Admin Dashboard | The Pahadi Sher',
-  description: 'Secure administrative control center for inventory, orders, products, customers, and analytics.',
+  title: 'Control Hub',
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+    googleBot: {
+      index: false,
+      follow: false,
+      noimageindex: true
+    }
+  }
 };
 
 export default function AdminRootLayout({ children }: { children: React.ReactNode }) {

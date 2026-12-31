@@ -15,7 +15,9 @@ function ConfirmationContent() {
   const orderNumber = searchParams.get('orderNumber') || 'TPS-2026-9812';
   const total = searchParams.get('total') || '1499';
   const email = searchParams.get('email') || 'customer@example.com';
-  const trackingCode = `TPS-EXP-${Math.floor(100000 + Math.random() * 900000)}`;
+  const paymentId = searchParams.get('paymentId');
+  const isService = searchParams.get('isService') === 'true';
+  const trackingCode = searchParams.get('trackingNumber') || (isService ? 'NO-DISPATCH-SERVICE' : `TPS-EXP-${orderNumber.slice(-4)}`);
 
   return (
     <div className="min-h-screen bg-pahadi-offwhite flex flex-col justify-between font-poppins">
@@ -69,9 +71,11 @@ function ConfirmationContent() {
               <div className="flex justify-between border-b border-pahadi-sand pb-2.5">
                 <span className="text-pahadi-charcoal-muted flex items-center space-x-1.5">
                   <Truck className="w-3.5 h-3.5 text-pahadi-brown" />
-                  <span>Estimated Delivery:</span>
+                  <span>{isService ? 'Fulfillment:' : 'Estimated Delivery:'}</span>
                 </span>
-                <strong className="text-pahadi-brown font-semibold">2 - 4 Business Days (Himalayan Express Air)</strong>
+                <strong className={isService ? 'text-emerald-800 font-semibold' : 'text-pahadi-brown font-semibold'}>
+                  {isService ? 'No Dispatch — Direct Online Payment Service' : '2 - 4 Business Days (Himalayan Express Air)'}
+                </strong>
               </div>
 
               <div className="flex justify-between">
@@ -81,6 +85,16 @@ function ConfirmationContent() {
                 </span>
                 <strong className="font-mono text-pahadi-green font-bold">{trackingCode}</strong>
               </div>
+
+              {paymentId && (
+                <div className="flex justify-between border-t border-pahadi-sand pt-2.5">
+                  <span className="text-pahadi-charcoal-muted flex items-center space-x-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Razorpay Payment ID:</span>
+                  </span>
+                  <strong className="font-mono text-emerald-800 font-bold">{paymentId}</strong>
+                </div>
+              )}
             </div>
 
             {/* Action Buttons */}

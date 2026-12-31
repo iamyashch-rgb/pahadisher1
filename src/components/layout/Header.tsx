@@ -31,7 +31,7 @@ export const Header = () => {
 
   const isHome = pathname === '/';
   const isCheckout = pathname === '/checkout';
-  const isAdmin = pathname?.startsWith('/admin');
+  const isAdmin = pathname?.startsWith('/AdminpanelPS');
 
   if (isAdmin) {
     return null;
@@ -189,16 +189,6 @@ export const Header = () => {
                 </button>
               )}
 
-              {/* Admin Centre Icon Button */}
-              <Link
-                href="/admin"
-                className="p-2 sm:p-2.5 rounded-full text-[#1C241E] hover:text-[#1B3626] hover:bg-[#F4EFE6] transition-colors relative"
-                title="Admin Centre"
-                aria-label="Admin Centre"
-              >
-                <ShieldCheck className="w-5 h-5 stroke-[2] text-[#B85D3B]" />
-              </Link>
-
               {/* Cart Icon Button */}
               <button
                 onClick={toggleCart}
@@ -334,14 +324,6 @@ export const Header = () => {
                       {link.name}
                     </Link>
                   ))}
-
-                  <Link
-                    href="/admin"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="block py-2.5 font-playfair text-base text-pahadi-charcoal hover:text-pahadi-green border-b border-pahadi-sand/40"
-                  >
-                    Admin Dashboard
-                  </Link>
                 </div>
 
                 {/* Prominent Mobile CTA */}

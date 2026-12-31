@@ -42,7 +42,7 @@ export default function AdminSettingsPage() {
     setTimeout(() => setSavedMessage(false), 3000);
   };
 
-  const handleSaveAdminCredentials = (e: React.FormEvent) => {
+  const handleSaveAdminCredentials = async (e: React.FormEvent) => {
     e.preventDefault();
     setCredErrorMessage(null);
 
@@ -56,15 +56,15 @@ export default function AdminSettingsPage() {
       return;
     }
 
-    // Password Update Logic
+    // Password Update Logic (verified strictly on the server)
     if (newPassword || confirmPassword) {
-      if (currentPassword !== adminCredentials.password && currentPassword !== 'pahadisher@1234') {
-        setCredErrorMessage('Current password is incorrect.');
+      if (!currentPassword) {
+        setCredErrorMessage('Current password is required to change your password.');
         return;
       }
 
-      if (newPassword.length < 4) {
-        setCredErrorMessage('New password must be at least 4 characters long.');
+      if (newPassword.length < 8) {
+        setCredErrorMessage('New password must be at least 8 characters long.');
         return;
       }
 
@@ -74,14 +74,18 @@ export default function AdminSettingsPage() {
       }
     }
 
-    const updatedPassword = newPassword ? newPassword : adminCredentials.password;
-
-    updateAdminCredentials({
+    const result = await updateAdminCredentials({
       name: adminName.trim(),
       email: adminEmail.trim(),
-      password: updatedPassword,
-      avatar: adminAvatar.trim() || undefined
+      avatar: adminAvatar.trim() || undefined,
+      currentPassword: newPassword ? currentPassword : undefined,
+      newPassword: newPassword || undefined
     });
+
+    if (!result.success) {
+      setCredErrorMessage(result.error || 'Failed to update admin credentials.');
+      return;
+    }
 
     setCurrentPassword('');
     setNewPassword('');
@@ -109,7 +113,7 @@ export default function AdminSettingsPage() {
             <p className="text-xs text-slate-300">Edit hero banner, text, images, categories, reorder sections, and toggle section visibility without code.</p>
           </div>
         </div>
-        <Link href="/admin/homepage" className="bg-amber-400 text-slate-950 font-bold text-xs uppercase px-4 py-2.5 rounded-xl hover:bg-white transition-colors shrink-0 text-center">
+        <Link href="/AdminpanelPS/homepage" className="bg-amber-400 text-slate-950 font-bold text-xs uppercase px-4 py-2.5 rounded-xl hover:bg-white transition-colors shrink-0 text-center">
           Open Homepage CMS →
         </Link>
       </div>
@@ -123,7 +127,7 @@ export default function AdminSettingsPage() {
             <p className="text-xs text-pahadi-sand/90">Configure PIN-code zones, product-specific surcharges, delivery date estimates, and COD rules.</p>
           </div>
         </div>
-        <Link href="/admin/shipping" className="bg-pahadi-gold text-pahadi-green font-bold text-xs uppercase px-4 py-2.5 rounded-xl hover:bg-white transition-colors shrink-0 text-center">
+        <Link href="/AdminpanelPS/shipping" className="bg-pahadi-gold text-pahadi-green font-bold text-xs uppercase px-4 py-2.5 rounded-xl hover:bg-white transition-colors shrink-0 text-center">
           Open Shipping Settings →
         </Link>
       </div>
@@ -156,7 +160,7 @@ export default function AdminSettingsPage() {
         {credSuccessMessage && (
           <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 font-bold flex items-center space-x-2 animate-pulse">
             <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-            <span>Admin login info & password updated successfully! Changes saved to secure local storage.</span>
+            <span>Admin login info & password updated successfully! Saved securely on the server (scrypt-hashed).</span>
           </div>
         )}
 

@@ -236,19 +236,17 @@ ALTER TABLE public.wishlists ENABLE ROW LEVEL SECURITY;
 
 DO $$ 
 BEGIN
-  CREATE POLICY "Allow public all on products" ON public.products FOR ALL USING (true);
-  CREATE POLICY "Allow public all on orders" ON public.orders FOR ALL USING (true);
-  CREATE POLICY "Allow public all on reviews" ON public.reviews FOR ALL USING (true);
-  CREATE POLICY "Allow public all on coupons" ON public.coupons FOR ALL USING (true);
-  CREATE POLICY "Allow public all on blog_posts" ON public.blog_posts FOR ALL USING (true);
-  CREATE POLICY "Allow public all on customers" ON public.customers FOR ALL USING (true);
-  CREATE POLICY "Allow public all on categories" ON public.categories FOR ALL USING (true);
-  CREATE POLICY "Allow public all on store_settings" ON public.store_settings FOR ALL USING (true);
-  CREATE POLICY "Allow public all on shipping_config" ON public.shipping_config FOR ALL USING (true);
-  CREATE POLICY "Allow public all on homepage_config" ON public.homepage_config FOR ALL USING (true);
-  CREATE POLICY "Allow public all on inventory_logs" ON public.inventory_logs FOR ALL USING (true);
-  CREATE POLICY "Allow public all on carts" ON public.carts FOR ALL USING (true);
-  CREATE POLICY "Allow public all on wishlists" ON public.wishlists FOR ALL USING (true);
+  -- Public read-only access for storefront catalog tables
+  CREATE POLICY "Public read products" ON public.products FOR SELECT USING (true);
+  CREATE POLICY "Public read categories" ON public.categories FOR SELECT USING (true);
+  CREATE POLICY "Public read blog_posts" ON public.blog_posts FOR SELECT USING (true);
+  CREATE POLICY "Public read homepage_config" ON public.homepage_config FOR SELECT USING (true);
+  CREATE POLICY "Public read approved reviews" ON public.reviews FOR SELECT USING (status = 'Approved');
+  CREATE POLICY "Public submit pending review" ON public.reviews FOR INSERT WITH CHECK (status = 'Pending');
+
+  -- Sensitive tables (orders, customers, coupons, inventory_logs, store_settings, shipping_config, carts, wishlists)
+  -- have NO public policy: RLS denies all anonymous/public access.
+  -- Server-side code must use SUPABASE_SERVICE_ROLE_KEY strictly on the backend.
 EXCEPTION
   WHEN duplicate_object THEN null;
 END $$;

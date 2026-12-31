@@ -17,7 +17,7 @@ export const MobileBottomNav = () => {
   const [searchOpen, setSearchOpen] = React.useState(false);
 
   // Hide mobile bottom nav on checkout page
-  if (pathname.startsWith('/checkout') || pathname.startsWith('/admin')) {
+  if (pathname.startsWith('/checkout') || pathname.startsWith('/AdminpanelPS')) {
     return null;
   }
 

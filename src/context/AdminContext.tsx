@@ -63,19 +63,25 @@ export interface StoreSettings {
 export interface AdminCredentials {
   name: string;
   email: string;
-  password: string;
   avatar?: string;
 }
 
 interface AdminContextType {
   // Auth state
   isAdminAuthenticated: boolean;
+  isAdminAuthLoading: boolean;
   adminUser: AdminUser | null;
   adminRole: AdminRole;
   adminCredentials: AdminCredentials;
-  updateAdminCredentials: (credentials: Partial<AdminCredentials>) => void;
-  adminLogin: (password: string, role?: AdminRole) => boolean;
-  adminLogout: () => void;
+  updateAdminCredentials: (credentials: {
+    name?: string;
+    email?: string;
+    avatar?: string;
+    currentPassword?: string;
+    newPassword?: string;
+  }) => Promise<{ success: boolean; error?: string }>;
+  adminLogin: (password: string, role?: AdminRole) => Promise<{ success: boolean; error?: string }>;
+  adminLogout: () => Promise<void>;
   switchRole: (role: AdminRole) => void;
 
   // Products & Inventory & Orders
@@ -102,7 +108,7 @@ interface AdminContextType {
   setPublishStatus: (productId: string, status: 'Published' | 'Draft' | 'Unpublished' | 'Archived') => void;
   reorderProductImages: (productId: string, images: string[]) => void;
   setPrimaryImage: (productId: string, imageIndex: number) => void;
-  addNewOrder: (order: Order) => void;
+  addNewOrder: (order: Order, orderVerificationToken?: string) => void;
   reduceInventory: (items: { productId: string; variantId?: string; quantity: number }[]) => void;
   reserveStock: (items: { productId: string; variantId?: string; quantity: number }[]) => { success: boolean; message?: string };
   releaseStock: (items: { productId: string; variantId?: string; quantity: number }[]) => void;
@@ -157,9 +163,8 @@ const AdminContext = createContext<AdminContextType | undefined>(undefined);
 
 const defaultAdminCredentials: AdminCredentials = {
   name: 'Store Admin',
-  email: 'admin@thepahadisher.com',
-  password: 'pahadisher@1234',
-  avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80'
+  email: '',
+  avatar: undefined
 };
 
 export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -169,6 +174,7 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [logsList, setLogsList] = useState<InventoryLogEntry[]>(initialInventoryLogs);
   const [adminCredentials, setAdminCredentialsState] = useState<AdminCredentials>(defaultAdminCredentials);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [isAdminAuthLoading, setIsAdminAuthLoading] = useState<boolean>(true);
   const [role, setRole] = useState<AdminRole>('Super Admin');
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
 
@@ -243,28 +249,9 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     }
 
-    // Load admin credentials & session
-    let activeCreds = defaultAdminCredentials;
-    const savedCreds = localStorage.getItem('pahadi_admin_credentials');
-    if (savedCreds) {
-      try {
-        activeCreds = JSON.parse(savedCreds);
-        setAdminCredentialsState(activeCreds);
-      } catch (e) {
-        console.error('Failed to parse saved admin credentials', e);
-      }
-    }
-
-    const sessionActive = sessionStorage.getItem('pahadi_admin_session') === 'true';
-    if (sessionActive) {
-      setIsAuthenticated(true);
-      setAdminUser({
-        name: activeCreds.name,
-        email: activeCreds.email,
-        role: 'Super Admin',
-        avatar: activeCreds.avatar
-      });
-    }
+    // Clean up any legacy client-side admin secrets/session flags
+    localStorage.removeItem('pahadi_admin_credentials');
+    sessionStorage.removeItem('pahadi_admin_session');
 
     // Load reviews
     const savedReviews = localStorage.getItem('pahadi_reviews');
@@ -354,71 +341,144 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [ordersList]);
 
-  // Sync state with Database Engine & Supabase if configured
-  useEffect(() => {
-    async function syncDatabaseInitialData() {
-      try {
-        const collections = await dbFetchAllCollections();
-        if (collections) {
-          if (collections.products?.length) setProductsList(collections.products);
-          if (collections.orders?.length) setOrdersList(collections.orders);
-          if (collections.reviews?.length) setReviewsList(collections.reviews);
-          if (collections.coupons?.length) setCouponsList(collections.coupons);
-          if (collections.blog_posts?.length) setBlogPostsList(collections.blog_posts);
-          if (collections.categories?.length) setCategoriesList(collections.categories);
-          if (collections.store_settings) setStoreSettings(prev => ({ ...prev, ...collections.store_settings }));
-          if (collections.shipping_config) setShippingConfig(prev => ({ ...prev, ...collections.shipping_config }));
-          if (collections.homepage_config) setHomepageConfig(prev => ({ ...prev, ...collections.homepage_config }));
-          if (collections.inventory_logs?.length) setLogsList(collections.inventory_logs);
-        }
-      } catch (err) {
-        console.warn('Initial database fetch warning:', err);
+  const refreshDbCollections = React.useCallback(async () => {
+    try {
+      const collections = await dbFetchAllCollections();
+      if (collections) {
+        if (collections.products?.length) setProductsList(collections.products);
+        if (collections.orders?.length) setOrdersList(collections.orders);
+        if (collections.reviews?.length) setReviewsList(collections.reviews);
+        if (collections.coupons?.length) setCouponsList(collections.coupons);
+        if (collections.blog_posts?.length) setBlogPostsList(collections.blog_posts);
+        if (collections.categories?.length) setCategoriesList(collections.categories);
+        if (collections.store_settings) setStoreSettings(prev => ({ ...prev, ...collections.store_settings }));
+        if (collections.shipping_config) setShippingConfig(prev => ({ ...prev, ...collections.shipping_config }));
+        if (collections.homepage_config) setHomepageConfig(prev => ({ ...prev, ...collections.homepage_config }));
+        if (collections.inventory_logs?.length) setLogsList(collections.inventory_logs);
       }
+    } catch {
+      // ignore initial sync warning
     }
-    syncDatabaseInitialData();
   }, []);
 
-  const updateAdminCredentials = (newCreds: Partial<AdminCredentials>) => {
-    setAdminCredentialsState(prev => {
-      const updated = { ...prev, ...newCreds };
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('pahadi_admin_credentials', JSON.stringify(updated));
+  // Verify admin session from HttpOnly server cookie on mount
+  useEffect(() => {
+    let active = true;
+    async function checkAdminSession() {
+      try {
+        const res = await fetch('/api/admin/auth', { method: 'GET', cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (active && data.authenticated && data.user) {
+            setIsAuthenticated(true);
+            setRole(data.role || 'Super Admin');
+            setAdminUser(data.user);
+            setAdminCredentialsState({
+              name: data.user.name || 'Store Admin',
+              email: data.user.email || '',
+              avatar: data.user.avatar
+            });
+          }
+        }
+      } catch {
+        // leave unauthenticated
+      } finally {
+        if (active) setIsAdminAuthLoading(false);
       }
-      setAdminUser(user => user ? {
-        ...user,
-        name: updated.name,
-        email: updated.email,
-        avatar: updated.avatar
-      } : null);
-      return updated;
-    });
-  };
-
-  const adminLogin = (password: string, selectedRole: AdminRole = 'Super Admin'): boolean => {
-    const trimmed = (password || '').trim();
-    if (trimmed.length > 0 && (trimmed === adminCredentials.password || trimmed === 'pahadisher@1234')) {
-      setIsAuthenticated(true);
-      if (typeof window !== 'undefined') {
-        sessionStorage.setItem('pahadi_admin_session', 'true');
-      }
-      setRole(selectedRole);
-      setAdminUser({
-        name: selectedRole === 'Super Admin' ? adminCredentials.name : selectedRole === 'Store Manager' ? 'Vikram Singh' : 'Ramesh Kumar',
-        email: adminCredentials.email,
-        role: selectedRole,
-        avatar: adminCredentials.avatar
-      });
-      return true;
     }
-    return false;
+    checkAdminSession();
+    return () => { active = false; };
+  }, []);
+
+  // Sync state with Database Engine & Supabase if configured
+  useEffect(() => {
+    refreshDbCollections();
+  }, [refreshDbCollections]);
+
+  const updateAdminCredentials = async (newCreds: {
+    name?: string;
+    email?: string;
+    avatar?: string;
+    currentPassword?: string;
+    newPassword?: string;
+  }): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const res = await fetch('/api/admin/credentials', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: newCreds.name ?? adminCredentials.name,
+          email: newCreds.email ?? adminCredentials.email,
+          avatar: newCreds.avatar ?? adminCredentials.avatar ?? '',
+          currentPassword: newCreds.currentPassword,
+          newPassword: newCreds.newPassword
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { success: false, error: data.error || 'Failed to update credentials.' };
+      }
+      if (data.user) {
+        setAdminCredentialsState({
+          name: data.user.name,
+          email: data.user.email,
+          avatar: data.user.avatar
+        });
+        setAdminUser(prev => prev ? {
+          ...prev,
+          name: data.user.name,
+          email: data.user.email,
+          avatar: data.user.avatar
+        } : data.user);
+      }
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Network error while updating credentials.' };
+    }
   };
 
-  const adminLogout = () => {
+  const adminLogin = async (
+    password: string,
+    selectedRole: AdminRole = 'Super Admin'
+  ): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const res = await fetch('/api/admin/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password, role: selectedRole })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { success: false, error: data.error || 'Incorrect security password. Access denied.' };
+      }
+      setIsAuthenticated(true);
+      setRole(data.role || selectedRole);
+      setAdminUser(data.user);
+      if (data.user) {
+        setAdminCredentialsState({
+          name: data.user.name,
+          email: data.user.email,
+          avatar: data.user.avatar
+        });
+      }
+      // Re-fetch full admin collections now that session cookie is active
+      await refreshDbCollections();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Unable to reach authentication server.' };
+    }
+  };
+
+  const adminLogout = async () => {
+    try {
+      await fetch('/api/admin/auth', { method: 'DELETE' });
+    } catch {
+      // clear local state anyway
+    }
     setIsAuthenticated(false);
     setAdminUser(null);
-    if (typeof window !== 'undefined') {
-      sessionStorage.removeItem('pahadi_admin_session');
-    }
+    setOrdersList([]);
+    setLogsList([]);
   };
 
   const switchRole = (newRole: AdminRole) => {
@@ -1455,9 +1515,9 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   };
 
-  const addNewOrder = (order: Order) => {
+  const addNewOrder = (order: Order, orderVerificationToken?: string) => {
     setOrdersList(prev => [order, ...prev]);
-    dbSaveOrder(order);
+    dbSaveOrder(order, orderVerificationToken);
   };
 
   // Blog State & Persistence
@@ -1487,6 +1547,7 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const contextValue = useMemo(
     () => ({
       isAdminAuthenticated: isAuthenticated,
+      isAdminAuthLoading,
       adminUser,
       adminRole: role,
       adminCredentials,

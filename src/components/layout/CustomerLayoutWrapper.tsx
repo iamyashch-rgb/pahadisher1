@@ -11,7 +11,7 @@ import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
 
 export const CustomerLayoutWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const pathname = usePathname();
-  const isAdminRoute = pathname?.startsWith('/admin');
+  const isAdminRoute = pathname?.startsWith('/AdminpanelPS');
 
   if (isAdminRoute) {
     return <div className="min-h-screen w-full">{children}</div>;

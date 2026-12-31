@@ -48,6 +48,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const pathname = usePathname();
   const {
     isAdminAuthenticated,
+    isAdminAuthLoading,
     adminUser,
     adminRole,
     adminLogin,
@@ -61,7 +62,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [loginPassword, setLoginPassword] = useState('');
   const [selectedLoginRole, setSelectedLoginRole] = useState<AdminRole>('Super Admin');
-  const [loginError, setLoginError] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
 
   const pendingOrdersCount = orders.filter((o) => o.status === 'Processing').length;
   const lowStockCount = products.filter((p) => p.stockQuantity < 30).length;
@@ -71,55 +73,71 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     {
       name: 'Main Controls',
       items: [
-        { name: 'Overview', href: '/admin', icon: LayoutDashboard },
-        { name: 'Analytics', href: '/admin/analytics', icon: BarChart3 },
+        { name: 'Overview', href: '/AdminpanelPS', icon: LayoutDashboard },
+        { name: 'Analytics', href: '/AdminpanelPS/analytics', icon: BarChart3 },
       ]
     },
     {
       name: 'Catalog & Stock',
       items: [
-        { name: 'Products', href: '/admin/products', icon: Package, badge: products.length },
-        { name: 'Categories', href: '/admin/categories', icon: Layers },
-        { name: 'Inventory', href: '/admin/inventory', icon: Warehouse, badge: lowStockCount > 0 ? `${lowStockCount} Low` : undefined },
+        { name: 'Products', href: '/AdminpanelPS/products', icon: Package, badge: products.length },
+        { name: 'Categories', href: '/AdminpanelPS/categories', icon: Layers },
+        { name: 'Inventory', href: '/AdminpanelPS/inventory', icon: Warehouse, badge: lowStockCount > 0 ? `${lowStockCount} Low` : undefined },
       ]
     },
     {
       name: 'Sales & Customers',
       items: [
-        { name: 'Orders', href: '/admin/orders', icon: ShoppingCart, badge: pendingOrdersCount > 0 ? pendingOrdersCount : undefined },
-        { name: 'Customers', href: '/admin/customers', icon: Users },
-        { name: 'Payments', href: '/admin/payments', icon: CreditCard },
+        { name: 'Orders', href: '/AdminpanelPS/orders', icon: ShoppingCart, badge: pendingOrdersCount > 0 ? pendingOrdersCount : undefined },
+        { name: 'Customers', href: '/AdminpanelPS/customers', icon: Users },
+        { name: 'Payments', href: '/AdminpanelPS/payments', icon: CreditCard },
       ]
     },
     {
       name: 'Engagement & Marketing',
       items: [
-        { name: 'Reviews', href: '/admin/reviews', icon: Star, badge: pendingReviewsCount > 0 ? `${pendingReviewsCount} New` : undefined },
-        { name: 'Coupons', href: '/admin/coupons', icon: Tag },
-        { name: 'Blog & Articles', href: '/admin/blogs', icon: BookOpen },
-        { name: 'Content', href: '/admin/content', icon: FileText },
+        { name: 'Reviews', href: '/AdminpanelPS/reviews', icon: Star, badge: pendingReviewsCount > 0 ? `${pendingReviewsCount} New` : undefined },
+        { name: 'Coupons', href: '/AdminpanelPS/coupons', icon: Tag },
+        { name: 'Blog & Articles', href: '/AdminpanelPS/blogs', icon: BookOpen },
+        { name: 'Content', href: '/AdminpanelPS/content', icon: FileText },
       ]
     },
     {
       name: 'Administration',
       items: [
-        { name: 'Homepage CMS', href: '/admin/homepage', icon: Sparkles },
-        { name: 'Shipping & COD', href: '/admin/shipping', icon: Truck },
-        { name: 'Settings', href: '/admin/settings', icon: Settings },
+        { name: 'Homepage CMS', href: '/AdminpanelPS/homepage', icon: Sparkles },
+        { name: 'Shipping & COD', href: '/AdminpanelPS/shipping', icon: Truck },
+        { name: 'Settings', href: '/AdminpanelPS/settings', icon: Settings },
       ]
     }
   ];
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const success = adminLogin(loginPassword, selectedLoginRole);
-    if (!success) {
-      setLoginError(true);
+    setIsLoggingIn(true);
+    setLoginError(null);
+    const result = await adminLogin(loginPassword, selectedLoginRole);
+    setIsLoggingIn(false);
+    if (!result.success) {
+      setLoginError(result.error || 'Incorrect security password. Access denied.');
     } else {
-      setLoginError(false);
+      setLoginError(null);
       setLoginPassword('');
     }
   };
+
+  if (isAdminAuthLoading) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-pahadi-green-dark via-pahadi-green to-[#13271a] flex items-center justify-center p-4">
+        <div className="text-center space-y-3 text-pahadi-gold">
+          <Lock className="w-8 h-8 mx-auto animate-pulse" />
+          <p className="text-xs font-bold uppercase tracking-widest text-pahadi-sand">
+            Verifying Secure Session...
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   // If unauthenticated, show Security Guard Modal
   if (!isAdminAuthenticated) {
@@ -170,23 +188,24 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 value={loginPassword}
                 onChange={(e) => {
                   setLoginPassword(e.target.value);
-                  setLoginError(false);
+                  setLoginError(null);
                 }}
                 className="w-full bg-white border border-pahadi-border rounded-xl p-3 text-xs text-pahadi-green focus:ring-2 focus:ring-pahadi-gold outline-none"
               />
               {loginError && (
                 <p className="text-[11px] text-pahadi-red font-semibold mt-1">
-                  Incorrect security password. Access denied.
+                  {loginError}
                 </p>
               )}
             </div>
 
             <button
               type="submit"
-              className="w-full bg-pahadi-green hover:bg-pahadi-green-light text-pahadi-gold py-3.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all shadow-md flex items-center justify-center space-x-2"
+              disabled={isLoggingIn}
+              className="w-full bg-pahadi-green hover:bg-pahadi-green-light disabled:opacity-60 text-pahadi-gold py-3.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all shadow-md flex items-center justify-center space-x-2"
             >
               <ShieldCheck className="w-4 h-4" />
-              <span>Authenticate & Access Dashboard</span>
+              <span>{isLoggingIn ? 'Verifying...' : 'Authenticate & Access Dashboard'}</span>
             </button>
           </form>
 
@@ -209,7 +228,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       <aside className="hidden lg:flex flex-col w-72 bg-pahadi-green text-pahadi-paper border-r border-pahadi-green-light shrink-0 fixed top-0 bottom-0 left-0 z-30 shadow-xl overflow-y-auto custom-scrollbar">
         {/* Brand Banner */}
         <div className="p-6 border-b border-pahadi-green-light/40 bg-pahadi-green-dark/60 flex items-center justify-between">
-          <Link href="/admin" className="flex items-center space-x-3">
+          <Link href="/AdminpanelPS" className="flex items-center space-x-3">
             <div className="relative w-10 h-10 rounded-full overflow-hidden border border-pahadi-gold shadow-sm shrink-0 bg-pahadi-green-dark">
               <Image
                 src="/assets/photos/2.jpeg"
@@ -328,7 +347,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 Administrative Control Panel
               </span>
               <h1 className="font-playfair text-lg font-bold text-pahadi-green capitalize leading-tight truncate">
-                {pathname === '/admin' ? 'Store Overview' : pathname.replace('/admin/', '').replace('-', ' ')}
+                {pathname === '/AdminpanelPS' ? 'Store Overview' : pathname.replace('/AdminpanelPS/', '').replace('-', ' ')}
               </h1>
             </div>
           </div>

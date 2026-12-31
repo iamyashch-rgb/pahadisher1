@@ -15,7 +15,7 @@ const announcements = [
 
 export const AnnouncementBar = () => {
   const pathname = usePathname();
-  if (pathname?.startsWith('/admin')) {
+  if (pathname?.startsWith('/AdminpanelPS')) {
     return null;
   }
   return (

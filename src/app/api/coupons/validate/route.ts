@@ -1,25 +1,34 @@
 import { NextResponse } from 'next/server';
 import { coupons as defaultCoupons } from '@/data/coupons';
+import { readDb } from '@/utils/serverDb';
 import { Coupon } from '@/types';
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { code, subtotal = 0, cartItems = [], customerEmail, coupons: customCoupons } = body;
+    const { code, subtotal = 0, cartItems = [] } = body;
 
-    if (!code || typeof code !== 'string') {
+    if (!code || typeof code !== 'string' || code.length > 50) {
       return NextResponse.json({
         valid: false,
         message: 'Please enter a valid coupon promo code.'
       }, { status: 400 });
     }
 
+    const numericSubtotal = Number(subtotal);
+    if (!Number.isFinite(numericSubtotal) || numericSubtotal < 0) {
+      return NextResponse.json({
+        valid: false,
+        message: 'Invalid cart subtotal.'
+      }, { status: 400 });
+    }
+
     const cleanCode = code.trim().toUpperCase();
 
-    // Use custom coupons list from request (client state) or fallback to server default dataset
-    const availableCoupons: Coupon[] = (Array.isArray(customCoupons) && customCoupons.length > 0)
-      ? customCoupons
-      : defaultCoupons;
+    // STRICTLY validate against server-side database coupons (never trust client-supplied coupons)
+    const dbCoupons = readDb().coupons;
+    const availableCoupons: Coupon[] =
+      Array.isArray(dbCoupons) && dbCoupons.length > 0 ? dbCoupons : defaultCoupons;
 
     const targetCoupon = availableCoupons.find(c => c.code.toUpperCase() === cleanCode);
 
@@ -140,10 +149,10 @@ export async function POST(request: Request) {
         : `Promo code "${cleanCode}" applied successfully! You saved ₹${calculatedDiscount}.`
     });
 
-  } catch (error: any) {
+  } catch {
     return NextResponse.json({
       valid: false,
-      message: 'Server failed to validate coupon: ' + error.message
+      message: 'Server failed to validate coupon.'
     }, { status: 500 });
   }
 }

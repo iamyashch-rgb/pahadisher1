@@ -195,8 +195,11 @@ export async function dbFetchOrders(): Promise<Order[] | null> {
   return await apiCall('orders', 'GET');
 }
 
-export async function dbSaveOrder(order: Order): Promise<boolean> {
-  await apiCall('orders', 'POST', order);
+export async function dbSaveOrder(order: Order, orderVerificationToken?: string): Promise<boolean> {
+  const payload = orderVerificationToken
+    ? { ...order, orderVerificationToken }
+    : order;
+  await apiCall('orders', 'POST', payload);
   if (isSupabaseConfigured()) {
     try {
       await supabase.from('orders').upsert({

@@ -19,6 +19,9 @@ yarn-error.log*
 .env*.local
 .env
 
+# server-side admin credentials store
+src/data/.admin_config.json
+
 # vercel
 .vercel
 

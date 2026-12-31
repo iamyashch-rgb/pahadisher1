@@ -8,7 +8,7 @@ import { Mountain, ShieldCheck, Award, Heart, Mail, ArrowRight, MapPin, CheckCir
 
 export const Footer = () => {
   const pathname = usePathname();
-  if (pathname?.startsWith('/admin')) {
+  if (pathname?.startsWith('/AdminpanelPS')) {
     return null;
   }
 

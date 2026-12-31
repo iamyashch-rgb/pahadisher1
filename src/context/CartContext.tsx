@@ -348,7 +348,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Product prices are inclusive of taxes; taxAmount is the included GST portion
   const taxAmount = Math.round((taxableSubtotal * gstRate) / (1 + gstRate));
 
-  const shippingFee = (subtotal >= freeShippingThreshold || subtotal === 0 || isCouponFreeShipping) ? 0 : 99;
+  const isServiceOnlyCart = cart.length > 0 && cart.every((item) => item.product.id === 'prod-razorpay-test-service-1rs');
+  const shippingFee = (isServiceOnlyCart || subtotal >= freeShippingThreshold || subtotal === 0 || isCouponFreeShipping) ? 0 : 99;
   // Total price does not add extra tax since taxes are already included in product prices
   const totalPrice = Math.max(0, subtotal - discountAmount + shippingFee);
   const amountNeededForFreeShipping = Math.max(0, freeShippingThreshold - subtotal);

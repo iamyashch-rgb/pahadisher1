@@ -76,7 +76,7 @@ function ProductCatalogueContent() {
         if (sortBy === 'discount') return b.discountPercent - a.discountPercent;
         return (b.featured ? 1 : 0) - (a.featured ? 1 : 0);
       });
-  }, [selectedCategory, searchQuery, priceRange, availabilityFilter, minRating, sortBy]);
+  }, [products, selectedCategory, searchQuery, priceRange, availabilityFilter, minRating, sortBy]);
 
   const handleResetFilters = () => {
     setSelectedCategory('all');

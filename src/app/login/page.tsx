@@ -446,11 +446,7 @@ export default function LoginPage() {
         )}
 
         {/* Footer info links */}
-        <div className="pt-4 border-t border-[#E5DFC9] flex items-center justify-between text-xs text-[#664936]">
-          <Link href="/admin" className="hover:text-[#B85D3B] font-semibold flex items-center gap-1">
-            <ShieldCheck className="w-4 h-4 text-[#B85D3B]" />
-            <span>Admin / Seller Portal →</span>
-          </Link>
+        <div className="pt-4 border-t border-[#E5DFC9] flex items-center justify-end text-xs text-[#664936]">
           <Link href="/products" className="hover:underline font-semibold">
             Browse Store Catalogue
           </Link>

@@ -475,12 +475,8 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
             </form>
           )}
 
-          {/* Footer Info & Admin Link */}
-          <div className="pt-3 border-t border-[#E5DFC9] flex items-center justify-between text-xs text-[#664936]">
-            <Link href="/admin" onClick={onClose} className="hover:text-[#B85D3B] font-semibold flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#B85D3B]" />
-              <span>Admin Portal →</span>
-            </Link>
+          {/* Footer Info */}
+          <div className="pt-3 border-t border-[#E5DFC9] flex items-center justify-end text-xs text-[#664936]">
             <Link href="/account" onClick={onClose} className="hover:underline text-[11px]">
               Guest Checkout Support
             </Link>
