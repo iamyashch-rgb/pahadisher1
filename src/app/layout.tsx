@@ -5,28 +5,43 @@ import { WishlistProvider } from '@/context/WishlistContext';
 import { AdminProvider } from '@/context/AdminContext';
 import { CustomerAuthProvider } from '@/context/CustomerAuthContext';
 import { CustomerLayoutWrapper } from '@/components/layout/CustomerLayoutWrapper';
-import { generateOrganizationSchema, SITE_URL } from '@/utils/seoSchema';
+import {
+  generateOrganizationSchema,
+  generateWebsiteSchema,
+  generateProductItemListSchema,
+  DEFAULT_OG_IMAGE,
+  SITE_URL
+} from '@/utils/seoSchema';
+import { products } from '@/data/products';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
+  applicationName: 'The Pahadi Sher',
   title: {
-    default: 'The Pahadi Sher | Pure Himalayan Shilajit, Pure Cow Ghee & Organic Honey',
+    default: 'The Pahadi Sher | Official Store — Pure Himalayan Shilajit, Cow Ghee & Honey',
     template: '%s | The Pahadi Sher'
   },
-  description: 'Authentic 100% pure high-altitude Himalayan products harvested above 18,000 ft in Kumaon. Shilajit Resin, Pure Cow Bilona Ghee, Raw Rhododendron Honey, and Herbal Teas.',
-  keywords: ['ThePahadiSher', 'Pahadi Sher', 'Himalayan Shilajit', 'Pure Shilajit 18000 ft', 'Pure Cow Ghee', 'Bilona Ghee', 'Buransh Honey', 'Kumaon Organic', 'Himalayan Products'],
-  authors: [{ name: 'The Pahadi Sher' }],
+  description: 'Official store of The Pahadi Sher (thepahadisher.com). 100% pure high-altitude Himalayan Shilajit Resin, Pure Cow Bilona Ghee, Raw Buransh Honey, Kashmiri Kesar & Herbal Teas direct from Uttarakhand.',
+  keywords: ['The Pahadi Sher', 'Pahadi Sher', 'thepahadisher.com', 'ThePahadiSher', 'Himalayan Shilajit', 'Pure Shilajit 18000 ft', 'Pure Cow Ghee', 'Bilona Ghee', 'Buransh Honey', 'Kumaon Organic', 'Himalayan Products'],
+  authors: [{ name: 'The Pahadi Sher', url: SITE_URL }],
+  creator: 'The Pahadi Sher',
+  publisher: 'The Pahadi Sher',
+  icons: {
+    icon: [{ url: '/assets/photos/2.jpeg', type: 'image/jpeg' }],
+    shortcut: '/assets/photos/2.jpeg',
+    apple: '/assets/photos/2.jpeg',
+  },
   alternates: {
     canonical: SITE_URL,
   },
   openGraph: {
-    title: 'The Pahadi Sher | Pure Himalayan Shilajit & Mountain Treasures',
-    description: '100% Pure High-Altitude Himalayan Shilajit, Pure Cow Ghee & Wildflower Honey.',
+    title: 'The Pahadi Sher | Official Store — Pure Himalayan Shilajit & Mountain Treasures',
+    description: '100% Pure High-Altitude Himalayan Shilajit, Pure Cow Bilona Ghee, Raw Wildflower Honey & Herbal Teas direct from Pithoragarh, Uttarakhand.',
     url: SITE_URL,
     siteName: 'The Pahadi Sher',
     images: [
       {
-        url: 'https://images.unsplash.com/photo-1544735716-392fe2489ffa?auto=format&fit=crop&q=80&w=1200',
+        url: DEFAULT_OG_IMAGE,
         width: 1200,
         height: 630,
         alt: 'The Pahadi Sher Himalayan Wellness',
@@ -34,6 +49,12 @@ export const metadata: Metadata = {
     ],
     locale: 'en_IN',
     type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'The Pahadi Sher | Pure Himalayan Shilajit, Cow Ghee & Honey',
+    description: 'Official store of The Pahadi Sher — pure Himalayan wellness harvested from high-altitude Uttarakhand.',
+    images: [DEFAULT_OG_IMAGE],
   },
   robots: {
     index: true,
@@ -60,6 +81,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   const organizationSchema = generateOrganizationSchema();
+  const websiteSchema = generateWebsiteSchema();
+  const productListSchema = generateProductItemListSchema(products);
 
   return (
     <html lang="en" className="scroll-smooth">
@@ -67,6 +90,14 @@ export default function RootLayout({
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationSchema) }}
+        />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteSchema) }}
+        />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(productListSchema) }}
         />
       </head>
       <body className="bg-pahadi-offwhite text-pahadi-charcoal font-sans min-h-screen flex flex-col antialiased">

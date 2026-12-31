@@ -72,13 +72,15 @@ export default function sitemap(): MetadataRoute.Sitemap {
     }
   ];
 
-  // Dynamic Product routes
-  const productRoutes: MetadataRoute.Sitemap = products.map(product => ({
-    url: `${SITE_URL}/products/${product.slug}`,
-    lastModified: currentDate,
-    changeFrequency: 'weekly',
-    priority: 0.9
-  }));
+  // Dynamic Product routes (exclude internal test service product)
+  const productRoutes: MetadataRoute.Sitemap = products
+    .filter(product => product.id !== 'prod-razorpay-test-service-1rs' && product.publishStatus !== 'Draft')
+    .map(product => ({
+      url: `${SITE_URL}/products/${product.slug}`,
+      lastModified: currentDate,
+      changeFrequency: 'weekly',
+      priority: 0.9
+    }));
 
   // Dynamic Category routes
   const categoryRoutes: MetadataRoute.Sitemap = categories.map(category => ({

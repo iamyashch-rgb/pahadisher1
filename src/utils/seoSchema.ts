@@ -2,7 +2,8 @@ import { Product, Review } from '@/types';
 
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://thepahadisher.com';
 export const SITE_NAME = 'The Pahadi Sher';
-export const DEFAULT_OG_IMAGE = 'https://images.unsplash.com/photo-1544735716-392fe2489ffa?auto=format&fit=crop&q=80&w=1200';
+export const SITE_LOGO = `${SITE_URL}/assets/photos/2.jpeg`;
+export const DEFAULT_OG_IMAGE = `${SITE_URL}/assets/photos/himalayan-mountains.jpg`;
 
 /**
  * Generates Organization JSON-LD Schema
@@ -12,8 +13,10 @@ export function generateOrganizationSchema() {
     '@context': 'https://schema.org',
     '@type': 'Organization',
     name: SITE_NAME,
+    alternateName: ['Pahadi Sher', 'ThePahadiSher', 'thepahadisher.com'],
     url: SITE_URL,
-    logo: `${SITE_URL}/logo.png`,
+    logo: SITE_LOGO,
+    image: DEFAULT_OG_IMAGE,
     description: '100% Pure Himalayan Shilajit, Pure Cow Ghee & Authentic Mountain Superfoods sourced ethically from high-altitude Uttarakhand.',
     foundingLocation: {
       '@type': 'Place',
@@ -174,7 +177,7 @@ export function generateArticleSchema(article: {
       name: SITE_NAME,
       logo: {
         '@type': 'ImageObject',
-        url: `${SITE_URL}/logo.png`
+        url: SITE_LOGO
       }
     },
     datePublished: article.publishDate,
@@ -182,5 +185,50 @@ export function generateArticleSchema(article: {
       '@type': 'WebPage',
       '@id': `${SITE_URL}/blog/${article.slug}`
     }
+  };
+}
+
+/**
+ * Generates WebSite JSON-LD Schema with SearchAction for Google Sitelinks & Site Name
+ */
+export function generateWebsiteSchema() {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    name: SITE_NAME,
+    alternateName: ['Pahadi Sher', 'ThePahadiSher'],
+    url: SITE_URL,
+    potentialAction: {
+      '@type': 'SearchAction',
+      target: {
+        '@type': 'EntryPoint',
+        urlTemplate: `${SITE_URL}/products?search={search_term_string}`
+      },
+      'query-input': 'required name=search_term_string'
+    }
+  };
+}
+
+/**
+ * Generates ItemList JSON-LD Schema for featured products on the homepage
+ */
+export function generateProductItemListSchema(products: Product[]) {
+  const activeProducts = products
+    .filter((p) => p.id !== 'prod-razorpay-test-service-1rs' && p.publishStatus !== 'Draft')
+    .slice(0, 12);
+
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    name: 'The Pahadi Sher Himalayan Products',
+    itemListElement: activeProducts.map((product, index) => ({
+      '@type': 'ListItem',
+      position: index + 1,
+      url: `${SITE_URL}/products/${product.slug}`,
+      name: product.name,
+      image: product.images[0]
+        ? (product.images[0].startsWith('http') ? product.images[0] : `${SITE_URL}${product.images[0]}`)
+        : DEFAULT_OG_IMAGE
+    }))
   };
 }
