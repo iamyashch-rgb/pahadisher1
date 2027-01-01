@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
 import { useProducts } from '@/context/AdminContext';
-import { coupons } from '@/data/coupons';
 import { ProductVariant } from '@/types';
 
 export const CartDrawer = () => {
@@ -31,6 +30,7 @@ export const CartDrawer = () => {
     amountNeededForFreeShipping,
     freeShippingThreshold,
     appliedCoupon,
+    availableCoupons,
     applyCoupon,
     removeCoupon,
     addToCart,
@@ -181,7 +181,7 @@ export const CartDrawer = () => {
                 <div className="space-y-1.5">
                   <div className="flex justify-between font-sans text-[11px] font-medium">
                     <span>
-                      Add <strong className="text-[#D49B35] font-bold">₹{amountNeededForFreeShipping}</strong> more for <strong className="underline decoration-[#D49B35]">FREE Shipping</strong>!
+                      Add <strong className="text-[#D49B35] font-bold">₹{amountNeededForFreeShipping}</strong> more to unlock <strong className="underline decoration-[#D49B35]">FREE Delivery</strong> (Save ₹130)!
                     </span>
                     <span className="font-mono text-[#D49B35] font-bold">{progressPercent}%</span>
                   </div>
@@ -403,7 +403,11 @@ export const CartDrawer = () => {
                                 {appliedCoupon.code}
                               </span>
                               <span className="bg-emerald-200 text-emerald-900 text-[9px] font-bold px-1.5 py-0.5 rounded-full">
-                                -{appliedCoupon.discountPercent}%
+                                {appliedCoupon.discountType === 'free_shipping'
+                                  ? 'FREE SHIP'
+                                  : appliedCoupon.discountType === 'flat'
+                                  ? `-₹${appliedCoupon.discountValue}`
+                                  : `-${appliedCoupon.discountValue || appliedCoupon.discountPercent || 0}%`}
                               </span>
                             </div>
                             <span className="text-emerald-700 text-[10px] block">
@@ -443,20 +447,35 @@ export const CartDrawer = () => {
                           )}
                         </form>
 
-                        {/* Quick-Apply Coupon Chips */}
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {coupons.map((c) => (
-                            <button
-                              key={c.code}
-                              onClick={() => handleApplyQuickCoupon(c.code)}
-                              className="bg-[#EAE4D8]/60 hover:bg-[#DDE8D5] text-[#1B3626] border border-[#E5DFC9] text-[10px] font-mono font-bold px-2.5 py-1 rounded-full transition-colors flex items-center space-x-1"
-                              title={c.description}
-                            >
-                              <Tag className="w-3 h-3 text-[#664936]" />
-                              <span>{c.code} ({c.discountPercent}% OFF)</span>
-                            </button>
-                          ))}
-                        </div>
+                        {/* Quick-Apply Coupon Chips (live from Admin Panel) */}
+                        {availableCoupons.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {availableCoupons.map((c) => {
+                              const label =
+                                c.discountType === 'free_shipping'
+                                  ? 'FREE SHIPPING'
+                                  : c.discountType === 'flat'
+                                  ? `₹${c.discountValue} OFF`
+                                  : `${c.discountValue || c.discountPercent || 0}% OFF`;
+                              return (
+                                <button
+                                  key={c.code}
+                                  type="button"
+                                  onClick={() => handleApplyQuickCoupon(c.code)}
+                                  className="bg-[#EAE4D8]/60 hover:bg-[#DDE8D5] text-[#1B3626] border border-[#E5DFC9] text-[10px] font-mono font-bold px-2.5 py-1 rounded-full transition-colors flex items-center space-x-1"
+                                  title={c.description}
+                                >
+                                  <Tag className="w-3 h-3 text-[#664936]" />
+                                  <span>{c.code} ({label})</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <p className="text-[10px] text-[#6E7A71] italic pt-1">
+                            No active promo codes right now.
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>

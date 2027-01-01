@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
 import { useProducts } from '@/context/AdminContext';
-import { coupons } from '@/data/coupons';
 import { ProductRecommendationsSection } from '@/components/recommendations/ProductRecommendationsSection';
 
 export default function CartPage() {
@@ -29,6 +28,7 @@ export default function CartPage() {
     amountNeededForFreeShipping,
     freeShippingThreshold,
     appliedCoupon,
+    availableCoupons,
     applyCoupon,
     removeCoupon,
     addToCart,
@@ -150,7 +150,7 @@ export default function CartPage() {
                   <div className="space-y-2">
                     <div className="flex justify-between items-center font-sans">
                       <span>
-                        Add <strong className="text-pahadi-gold font-bold">₹{amountNeededForFreeShipping}</strong> more to qualify for <strong className="underline">FREE Express Shipping</strong>!
+                        Add <strong className="text-pahadi-gold font-bold">₹{amountNeededForFreeShipping}</strong> more to unlock <strong className="underline">FREE Delivery</strong> (Save ₹130)!
                       </span>
                       <span className="font-mono text-pahadi-gold font-bold">{progressPercent}%</span>
                     </div>
@@ -307,42 +307,54 @@ export default function CartPage() {
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {coupons.map((c) => {
-                    const isApplied = appliedCoupon?.code === c.code;
-                    return (
-                      <div
-                        key={c.code}
-                        className={`p-3.5 rounded-2xl border flex flex-col justify-between transition-all ${
-                          isApplied
-                            ? 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-400'
-                            : 'bg-white border-pahadi-sand hover:border-pahadi-gold/60'
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <span className="font-mono font-bold text-pahadi-green text-xs">{c.code}</span>
-                            <span className="bg-pahadi-sand text-pahadi-brown text-[10px] font-bold px-2 py-0.5 rounded-md">
-                              {c.discountPercent}% OFF
-                            </span>
-                          </div>
-                          <p className="text-[10px] text-pahadi-charcoal-muted mt-1.5 leading-normal">
-                            {c.description}
-                          </p>
-                        </div>
-                        <button
-                          onClick={() => handleApply(c.code)}
-                          disabled={isApplied}
-                          className={`mt-3 text-left text-[11px] font-bold ${
-                            isApplied ? 'text-emerald-700' : 'text-pahadi-brown hover:underline'
+                {availableCoupons.length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {availableCoupons.map((c) => {
+                      const isApplied = appliedCoupon?.code === c.code;
+                      const badgeLabel =
+                        c.discountType === 'free_shipping'
+                          ? 'FREE SHIP'
+                          : c.discountType === 'flat'
+                          ? `₹${c.discountValue} OFF`
+                          : `${c.discountValue || c.discountPercent || 0}% OFF`;
+                      return (
+                        <div
+                          key={c.code}
+                          className={`p-3.5 rounded-2xl border flex flex-col justify-between transition-all ${
+                            isApplied
+                              ? 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-400'
+                              : 'bg-white border-pahadi-sand hover:border-pahadi-gold/60'
                           }`}
                         >
-                          {isApplied ? '✓ Code Applied' : 'Apply Code →'}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
+                          <div>
+                            <div className="flex items-center justify-between">
+                              <span className="font-mono font-bold text-pahadi-green text-xs">{c.code}</span>
+                              <span className="bg-pahadi-sand text-pahadi-brown text-[10px] font-bold px-2 py-0.5 rounded-md">
+                                {badgeLabel}
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-pahadi-charcoal-muted mt-1.5 leading-normal">
+                              {c.description}
+                            </p>
+                          </div>
+                          <button
+                            onClick={() => handleApply(c.code)}
+                            disabled={isApplied}
+                            className={`mt-3 text-left text-[11px] font-bold ${
+                              isApplied ? 'text-emerald-700' : 'text-pahadi-brown hover:underline'
+                            }`}
+                          >
+                            {isApplied ? '✓ Code Applied' : 'Apply Code →'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-xs text-pahadi-charcoal-muted italic">
+                    No active promo codes available right now.
+                  </p>
+                )}
               </div>
             </div>
 

@@ -2,8 +2,11 @@
 
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { Product, ProductVariant, CartItem, Coupon } from '@/types';
-import { coupons } from '@/data/coupons';
 import { dbSaveCart } from '@/utils/supabaseDb';
+
+export const FREE_SHIPPING_THRESHOLD = 999;
+export const STANDARD_SHIPPING_FEE = 130;
+export const COD_ADVANCE_PER_ITEM = 130;
 
 export interface ToastMessage {
   id: string;
@@ -22,11 +25,13 @@ interface CartContextType {
   clearCart: () => void;
   toggleCart: () => void;
   appliedCoupon: Coupon | null;
+  availableCoupons: Coupon[];
   applyCoupon: (code: string) => { success: boolean; message: string };
   removeCoupon: () => void;
   subtotal: number;
   discountAmount: number;
   shippingFee: number;
+  isCouponFreeShipping: boolean;
   taxAmount: number;
   totalPrice: number;
   freeShippingThreshold: number;
@@ -44,11 +49,65 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
+  const [availableCoupons, setAvailableCoupons] = useState<Coupon[]>([]);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
-  const freeShippingThreshold = 999;
+  const freeShippingThreshold = FREE_SHIPPING_THRESHOLD;
   const gstRate = 0.05; // 5% GST for organic food & wellness products
+
+  // Load real-time active coupons from the server (reflects Admin Panel additions/deletions immediately)
+  const refreshActiveCoupons = React.useCallback(async () => {
+    try {
+      const res = await fetch('/api/coupons/active', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && Array.isArray(data.coupons)) {
+          setAvailableCoupons(data.coupons);
+          setAppliedCoupon(prev => {
+            if (!prev) return null;
+            const stillValid = data.coupons.find(
+              (c: Coupon) => c.code.toUpperCase() === prev.code.toUpperCase()
+            );
+            return stillValid || null;
+          });
+          return;
+        }
+      }
+    } catch {
+      // Fallback to synced localStorage cache only
+    }
+    if (typeof window !== 'undefined') {
+      const stored = localStorage.getItem('pahadi_coupons');
+      if (stored) {
+        try {
+          const parsed: Coupon[] = JSON.parse(stored);
+          const todayStr = new Date().toISOString().split('T')[0];
+          const active = parsed.filter(
+            c => c.status === 'Active' && (!c.expiryDate || todayStr <= c.expiryDate)
+          );
+          setAvailableCoupons(active);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshActiveCoupons();
+    const handleCouponsUpdated = () => {
+      refreshActiveCoupons();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pahadi:coupons-updated', handleCouponsUpdated);
+      window.addEventListener('focus', handleCouponsUpdated);
+      return () => {
+        window.removeEventListener('pahadi:coupons-updated', handleCouponsUpdated);
+        window.removeEventListener('focus', handleCouponsUpdated);
+      };
+    }
+  }, [refreshActiveCoupons]);
 
   // Hydration from Local Storage
   useEffect(() => {
@@ -263,18 +322,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, message: msg };
     }
 
-    // Pull current coupons list from localStorage if available
-    let activeCouponsList: Coupon[] = coupons;
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('pahadi_coupons');
-      if (stored) {
-        try { activeCouponsList = JSON.parse(stored); } catch (e) {}
-      }
-    }
+    // Strictly check real Admin-managed active coupons (no hardcoded stale defaults)
+    const activeCouponsList: Coupon[] = availableCoupons;
 
     const coupon = activeCouponsList.find(c => c.code.toUpperCase() === cleanCode);
     if (!coupon) {
-      const msg = `Invalid code "${cleanCode}". Try PAHADI10, SHILAJIT20, or FREESHIP.`;
+      const msg = activeCouponsList.length > 0
+        ? `Invalid or expired code "${cleanCode}". Check available coupons below.`
+        : `Coupon "${cleanCode}" is invalid or no active coupons are currently available.`;
       showToast(msg, 'warning');
       return { success: false, message: msg };
     }
@@ -349,7 +404,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const taxAmount = Math.round((taxableSubtotal * gstRate) / (1 + gstRate));
 
   const isServiceOnlyCart = cart.length > 0 && cart.every((item) => item.product.id === 'prod-razorpay-test-service-1rs');
-  const shippingFee = (isServiceOnlyCart || subtotal >= freeShippingThreshold || subtotal === 0 || isCouponFreeShipping) ? 0 : 99;
+  // Free shipping threshold (₹999) is strictly checked against PRE-COUPON subtotal (Note 1)
+  const qualifiesForFreeShipping = isServiceOnlyCart || subtotal >= freeShippingThreshold || isCouponFreeShipping;
+  const shippingFee = (subtotal === 0 || qualifiesForFreeShipping) ? 0 : STANDARD_SHIPPING_FEE;
   // Total price does not add extra tax since taxes are already included in product prices
   const totalPrice = Math.max(0, subtotal - discountAmount + shippingFee);
   const amountNeededForFreeShipping = Math.max(0, freeShippingThreshold - subtotal);
@@ -367,11 +424,13 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       clearCart,
       toggleCart,
       appliedCoupon,
+      availableCoupons,
       applyCoupon,
       removeCoupon,
       subtotal,
       discountAmount,
       shippingFee,
+      isCouponFreeShipping,
       taxAmount,
       totalPrice,
       freeShippingThreshold,
@@ -386,9 +445,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       cart,
       isCartOpen,
       appliedCoupon,
+      availableCoupons,
       subtotal,
       discountAmount,
       shippingFee,
+      isCouponFreeShipping,
       taxAmount,
       totalPrice,
       freeShippingThreshold,

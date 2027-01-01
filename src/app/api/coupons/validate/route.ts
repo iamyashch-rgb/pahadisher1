@@ -25,10 +25,9 @@ export async function POST(request: Request) {
 
     const cleanCode = code.trim().toUpperCase();
 
-    // STRICTLY validate against server-side database coupons (never trust client-supplied coupons)
+    // STRICTLY validate against server-side database coupons (respecting deletions even if empty [])
     const dbCoupons = readDb().coupons;
-    const availableCoupons: Coupon[] =
-      Array.isArray(dbCoupons) && dbCoupons.length > 0 ? dbCoupons : defaultCoupons;
+    const availableCoupons: Coupon[] = Array.isArray(dbCoupons) ? dbCoupons : defaultCoupons;
 
     const targetCoupon = availableCoupons.find(c => c.code.toUpperCase() === cleanCode);
 

@@ -2,9 +2,11 @@
 
 import React, { useState } from 'react';
 import { Mountain, Mail, Phone, MapPin, Send, CheckCircle, MessageSquare, Clock, ShieldCheck } from 'lucide-react';
+import { sanitizePhoneInput, validateIndianPhone } from '@/utils/phoneValidation';
 
 export default function ContactPage() {
   const [submitted, setSubmitted] = useState(false);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -15,6 +17,14 @@ export default function ContactPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (formData.phone.trim()) {
+      const check = validateIndianPhone(formData.phone);
+      if (!check.valid) {
+        setPhoneError(check.error || 'Please enter a valid 10-digit Indian mobile number.');
+        return;
+      }
+    }
+    setPhoneError(null);
     setSubmitted(true);
   };
 
@@ -159,11 +169,19 @@ export default function ContactPage() {
                       </label>
                       <input
                         type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
                         value={formData.phone}
-                        onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                        placeholder="+91 98765 43210"
+                        onChange={(e) => {
+                          setFormData({ ...formData, phone: sanitizePhoneInput(e.target.value) });
+                          setPhoneError(null);
+                        }}
+                        placeholder="9876543210"
                         className="w-full bg-[#FAF6F0] border border-[#E5DFC9] rounded-xl px-4 py-3 text-xs focus:ring-1 focus:ring-[#1B3626] focus:outline-none"
                       />
+                      {phoneError && (
+                        <p className="text-[11px] text-red-600 font-semibold mt-1">{phoneError}</p>
+                      )}
                     </div>
                     <div className="space-y-1">
                       <label className="text-[11px] font-sans font-bold uppercase text-[#1C241E]">

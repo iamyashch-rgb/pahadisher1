@@ -10,13 +10,14 @@ import {
   AlertCircle, MapPin, Phone, Mail, User, Package, Zap, RefreshCw, Loader2,
   Coins, Gift, TrendingUp
 } from 'lucide-react';
-import { useCart } from '@/context/CartContext';
+import { useCart, FREE_SHIPPING_THRESHOLD, STANDARD_SHIPPING_FEE, COD_ADVANCE_PER_ITEM } from '@/context/CartContext';
 import { useAdmin } from '@/context/AdminContext';
 import { useCustomerAuth } from '@/context/CustomerAuthContext';
-import { coupons } from '@/data/coupons';
 import { validateAndLookupPincode, PincodeInfo } from '@/data/pincode';
 import { loadRazorpayScript } from '@/utils/razorpay';
 import { calculateShipping } from '@/utils/shippingCalculator';
+import { sanitizePhoneInput, validateIndianPhone } from '@/utils/phoneValidation';
+import { InvoiceData } from '@/utils/invoiceGenerator';
 import { CheckoutHeader } from '@/components/checkout/CheckoutHeader';
 import { Order, ShippingAddress, SavedAddress } from '@/types';
 
@@ -27,6 +28,8 @@ export default function CheckoutPage() {
     discountAmount,
     taxAmount,
     appliedCoupon,
+    availableCoupons,
+    isCouponFreeShipping,
     applyCoupon,
     removeCoupon,
     updateQuantity,
@@ -112,7 +115,18 @@ export default function CheckoutPage() {
     selectedShippingMethod
   );
 
-  const calculatedShippingFee = (isServiceOnlyCart || paymentMethod === 'Razorpay') ? 0 : shippingResult.finalShippingCost;
+  // Total product units in cart (used for Case 2 COD: ₹130 shipping advance per product unit)
+  const totalProductUnits = cart.reduce((sum, item) => sum + item.quantity, 0);
+
+  // Case 1 (Prepaid): Free delivery if PRE-COUPON subtotal >= ₹999 (Note 1: coupon discount never re-adds shipping!)
+  const qualifiesForPrepaidFreeShipping =
+    isServiceOnlyCart || subtotal >= FREE_SHIPPING_THRESHOLD || isCouponFreeShipping;
+  const prepaidShippingFee = qualifiesForPrepaidFreeShipping ? 0 : STANDARD_SHIPPING_FEE;
+  const amountNeededForFreeDelivery = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal);
+
+  // Case 2 (COD): ₹130 per product unit paid in advance online via Razorpay
+  const codAdvanceAmount = isServiceOnlyCart ? 0 : totalProductUnits * COD_ADVANCE_PER_ITEM;
+  const calculatedShippingFee = paymentMethod === 'COD' ? codAdvanceAmount : prepaidShippingFee;
   const isCodAllowed = isServiceOnlyCart ? false : shippingResult.isCodAvailable;
   const codHandlingFee = 0;
 
@@ -128,15 +142,16 @@ export default function CheckoutPage() {
   
   const userPointsBalance = user?.rewardPoints || 0;
   const isPointsEligible = !!user && userPointsBalance > 999;
-  const baseTotal = Math.max(0, subtotal - discountAmount + calculatedShippingFee);
-  const maxRedeemablePoints = Math.min(userPointsBalance, baseTotal);
+  const productPayableAfterCoupon = Math.max(0, subtotal - discountAmount);
+  const baseTotal = Math.max(0, productPayableAfterCoupon + calculatedShippingFee);
+  const maxRedeemablePoints = Math.min(userPointsBalance, productPayableAfterCoupon);
 
   const pointsDiscount = (usePoints && isPointsEligible)
-    ? Math.min(pointsToRedeemInput > 0 ? pointsToRedeemInput : maxRedeemablePoints, baseTotal)
+    ? Math.min(pointsToRedeemInput > 0 ? pointsToRedeemInput : maxRedeemablePoints, productPayableAfterCoupon)
     : 0;
 
   const grandTotal = Math.max(0, baseTotal - pointsDiscount);
-  const codAdvanceAmount = Math.min(130, grandTotal);
+  // Balance payable to delivery agent on COD = total bill minus advance paid online (i.e. net product price)
   const codRemainingCash = Math.max(0, grandTotal - codAdvanceAmount);
 
   // Razorpay Gateway State & Error Handling
@@ -176,8 +191,12 @@ export default function CheckoutPage() {
     if (res.success) setCouponCodeInput('');
   };
 
-  // Step Validation Helpers
-  const isCustomerValid = customer.fullName.trim().length > 2 && customer.email.includes('@') && customer.phone.replace(/\D/g, '').length >= 10;
+  // Strict Indian mobile number validation (Note 4)
+  const phoneValidation = validateIndianPhone(customer.phone);
+  const isCustomerValid =
+    customer.fullName.trim().length > 2 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email.trim()) &&
+    phoneValidation.valid;
   const isAddressValid = address.street.trim().length > 3 && pincodeStatus.isValid && address.city.trim().length > 1 && address.state.trim().length > 1;
 
   // Complete Order Trigger
@@ -292,7 +311,7 @@ export default function CheckoutPage() {
               // Server Signature Verified! Commit reservation & finalize order
               commitReservation(cartItems, verifyData.orderNumber);
               const payMethodName = isCodAdvance
-                ? `Cash on Delivery (₹${amountToCharge} Advance Paid via Razorpay, ₹${codRemainingCash} Due on Delivery)`
+                ? `Cash on Delivery (₹${amountToCharge} Advance Paid Online [${totalProductUnits}×₹${COD_ADVANCE_PER_ITEM}], ₹${codRemainingCash} Due on Delivery)`
                 : 'Razorpay (UPI / Cards / NetBanking)';
               finalizeOrder(
                 payMethodName as any,
@@ -424,6 +443,44 @@ export default function CheckoutPage() {
     }
 
     addNewOrder(newOrder, orderVerificationToken);
+
+    // Save detailed invoice snapshot so /confirmation can generate & download the real GST Tax Invoice (Note 3)
+    const isCodOrder = !method.startsWith('Razorpay');
+    const invoiceSnapshot: InvoiceData = {
+      orderNumber: newOrder.orderNumber,
+      date: newOrder.date,
+      customerName: newOrder.customerName,
+      email: newOrder.email,
+      phone: newOrder.phone,
+      address: newOrder.address,
+      items: newOrder.items.map(i => ({
+        name: i.name,
+        variantName: i.variantName,
+        sku: i.sku,
+        quantity: i.quantity,
+        price: i.price
+      })),
+      subtotal,
+      discountAmount,
+      couponCode: appliedCoupon?.code,
+      pointsDiscount,
+      taxAmount,
+      shippingFee: calculatedShippingFee,
+      totalAmount: grandTotal,
+      paymentMethod: method,
+      isCod: isCodOrder,
+      codAdvancePaid: isCodOrder ? codAdvanceAmount : grandTotal,
+      codBalanceDue: isCodOrder ? codRemainingCash : 0,
+      paymentId,
+      trackingNumber,
+      isService: isServiceOnlyCart
+    };
+    try {
+      localStorage.setItem('pahadi_last_invoice', JSON.stringify(invoiceSnapshot));
+    } catch {
+      // ignore storage errors
+    }
+
     clearCart();
     setPaymentStatus('success');
 
@@ -436,6 +493,11 @@ export default function CheckoutPage() {
       });
       if (paymentId) params.set('paymentId', paymentId);
       if (isServiceOnlyCart) params.set('isService', 'true');
+      if (isCodOrder) {
+        params.set('isCod', 'true');
+        params.set('advance', String(codAdvanceAmount));
+        params.set('balance', String(codRemainingCash));
+      }
       window.location.href = `/confirmation?${params.toString()}`;
     }, 800);
   };
@@ -610,20 +672,42 @@ export default function CheckoutPage() {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="font-bold text-pahadi-brown uppercase text-[10px] block mb-1">Mobile Number (+91) *</label>
+                        <label className="font-bold text-pahadi-brown uppercase text-[10px] block mb-1">Mobile Number (+91, 10 Digits) *</label>
                         <div className="relative">
                           <input
                             type="tel"
                             inputMode="numeric"
+                            maxLength={10}
                             required
-                            placeholder="98765 43210"
+                            placeholder="9876543210"
                             value={customer.phone}
-                            onChange={(e) => setCustomer({ ...customer, phone: e.target.value })}
-                            className="w-full bg-white border border-pahadi-border rounded-xl pl-10 pr-4 py-3 text-base sm:text-xs font-medium focus:ring-2 focus:ring-pahadi-gold/60 focus:border-pahadi-green outline-none transition-all"
+                            onChange={(e) => {
+                              const cleaned = sanitizePhoneInput(e.target.value);
+                              setCustomer({ ...customer, phone: cleaned });
+                            }}
+                            className={`w-full bg-white border rounded-xl pl-10 pr-4 py-3 text-base sm:text-xs font-medium outline-none transition-all ${
+                              customer.phone && !phoneValidation.valid
+                                ? 'border-red-500 focus:ring-2 focus:ring-red-300'
+                                : phoneValidation.valid
+                                ? 'border-emerald-500 focus:ring-2 focus:ring-emerald-200'
+                                : 'border-pahadi-border focus:ring-2 focus:ring-pahadi-gold/60 focus:border-pahadi-green'
+                            }`}
                           />
                           <Phone className="w-4 h-4 text-pahadi-brown absolute left-3 top-3.5 pointer-events-none" />
                         </div>
-                        <span className="text-[10px] text-pahadi-charcoal-muted mt-1 block">Used for SMS order tracking & OTP delivery</span>
+                        {customer.phone && !phoneValidation.valid ? (
+                          <span className="text-[10px] text-red-600 font-semibold mt-1 block">
+                            {phoneValidation.error}
+                          </span>
+                        ) : phoneValidation.valid ? (
+                          <span className="text-[10px] text-emerald-700 font-semibold mt-1 block">
+                            ✓ Valid 10-digit Indian mobile number
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-pahadi-charcoal-muted mt-1 block">
+                            10 digits starting with 6–9 (used for order tracking & delivery calls)
+                          </span>
+                        )}
                       </div>
 
                       <div>
@@ -844,9 +928,9 @@ export default function CheckoutPage() {
                           Estimated Delivery: {shippingResult.estDeliveryDateFormatted}
                         </span>
                         <span className="text-[11px] text-emerald-800">
-                          {shippingResult.isFreeShipping 
-                            ? '🎉 Free Himalayan Delivery Unlocked!' 
-                            : `Add ₹${shippingResult.amountNeededForFreeShipping} more to unlock FREE Delivery`}
+                          {qualifiesForPrepaidFreeShipping
+                            ? '🎉 FREE Delivery unlocked on Prepaid orders (stays ₹0 even after coupon discount)!'
+                            : `Add ₹${amountNeededForFreeDelivery} more to unlock FREE Prepaid Delivery (Save ₹${STANDARD_SHIPPING_FEE})!`}
                         </span>
                       </div>
                     </div>
@@ -891,10 +975,10 @@ export default function CheckoutPage() {
                         </div>
                       </div>
                       <span className="font-sans text-xs font-bold text-pahadi-green shrink-0">
-                        {isServiceOnlyCart || paymentMethod === 'Razorpay' || shippingResult.isFreeShipping ? (
+                        {prepaidShippingFee === 0 ? (
                           <strong className="text-emerald-700 uppercase">FREE</strong>
                         ) : (
-                          `₹${shippingResult.finalShippingCost}`
+                          `₹${prepaidShippingFee}`
                         )}
                       </span>
                     </label>
@@ -958,12 +1042,20 @@ export default function CheckoutPage() {
                             <span className="font-playfair font-bold text-pahadi-green text-sm">
                               Razorpay Official Gateway (Prepaid)
                             </span>
-                            <span className="bg-emerald-600 text-white text-[9px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
-                              FREE DELIVERY (₹0 Shipping)
-                            </span>
+                            {prepaidShippingFee === 0 ? (
+                              <span className="bg-emerald-600 text-white text-[9px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
+                                FREE DELIVERY (₹0 Shipping)
+                              </span>
+                            ) : (
+                              <span className="bg-amber-100 text-amber-900 border border-amber-300 text-[9px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
+                                +₹{STANDARD_SHIPPING_FEE} Shipping (Add ₹{amountNeededForFreeDelivery} for FREE)
+                              </span>
+                            )}
                           </div>
                           <span className="text-[11px] text-pahadi-charcoal-muted font-sans block mt-1">
-                            Pay 100% online via UPI (GPay, PhonePe, Paytm), RuPay/Visa/Mastercard or NetBanking & enjoy 100% FREE Delivery!
+                            {prepaidShippingFee === 0
+                              ? 'Pay online via UPI, Card or NetBanking with ₹0 shipping (free delivery stays locked even after applying coupons)!'
+                              : `Orders ₹999+ get FREE Delivery! Add ₹${amountNeededForFreeDelivery} more to save ₹${STANDARD_SHIPPING_FEE} shipping charge.`}
                           </span>
                         </div>
                       </div>
@@ -999,7 +1091,7 @@ export default function CheckoutPage() {
                             </span>
                             {isCodAllowed && (
                               <span className="bg-amber-100 text-amber-900 border border-amber-300 text-[9px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
-                                Pay ₹130 Advance
+                                Pay ₹{codAdvanceAmount} Advance ({totalProductUnits}×₹{COD_ADVANCE_PER_ITEM})
                               </span>
                             )}
                             {!isCodAllowed && (
@@ -1013,7 +1105,7 @@ export default function CheckoutPage() {
                               ? 'Not available for digital payment verification service. Payment goes directly online via Razorpay.'
                               : !isCodAllowed
                               ? shippingResult.codReason
-                              : `Pay ₹130 advance token online to confirm dispatch. Remaining balance of ₹${codRemainingCash} is paid in cash upon delivery!`}
+                              : `₹${COD_ADVANCE_PER_ITEM} shipping advance per item (${totalProductUnits} item${totalProductUnits > 1 ? 's' : ''} = ₹${codAdvanceAmount}) paid online now to confirm order. Remaining ₹${codRemainingCash} payable to delivery agent!`}
                           </span>
                         </div>
                       </div>
@@ -1051,8 +1143,10 @@ export default function CheckoutPage() {
                       ) : (
                         <>
                           <span>
-                            {paymentMethod === 'Razorpay' 
-                              ? `Pay ₹${grandTotal} via Razorpay (FREE Delivery) →` 
+                            {paymentMethod === 'Razorpay'
+                              ? prepaidShippingFee === 0
+                                ? `Pay ₹${grandTotal} via Razorpay (FREE Delivery) →`
+                                : `Pay ₹${grandTotal} via Razorpay (incl. ₹${prepaidShippingFee} Shipping) →`
                               : `Pay ₹${codAdvanceAmount} Advance & Confirm COD Order →`}
                           </span>
                           <ArrowRight className="w-4 h-4 text-pahadi-gold" />
@@ -1096,41 +1190,88 @@ export default function CheckoutPage() {
                   })}
                 </div>
 
-                {/* Coupon Code Input */}
+                {/* Coupon Code Input (Applied before Payment, synced live with Admin Panel) */}
                 <div className="pt-2 border-t border-pahadi-sand space-y-2">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-pahadi-brown block">Apply Coupon Code</span>
                   {appliedCoupon ? (
                     <div className="flex items-center justify-between bg-emerald-50 border border-emerald-300 p-2.5 rounded-xl text-xs">
                       <div className="flex items-center space-x-2">
                         <Tag className="w-4 h-4 text-emerald-700" />
-                        <span className="font-mono font-bold text-emerald-900">{appliedCoupon.code} (-{appliedCoupon.discountPercent}%)</span>
+                        <span className="font-mono font-bold text-emerald-900">
+                          {appliedCoupon.code} (
+                          {appliedCoupon.discountType === 'free_shipping'
+                            ? 'FREE SHIP'
+                            : appliedCoupon.discountType === 'flat'
+                            ? `-₹${appliedCoupon.discountValue}`
+                            : `-${appliedCoupon.discountValue || appliedCoupon.discountPercent || 0}%`}
+                          )
+                        </span>
                       </div>
                       <button onClick={removeCoupon} className="text-pahadi-red font-bold hover:underline text-[11px]">
                         Remove
                       </button>
                     </div>
                   ) : (
-                    <form onSubmit={handleCouponApply} className="space-y-1">
-                      <div className="flex space-x-2">
-                        <input
-                          type="text"
-                          placeholder="e.g. PAHADI10"
-                          value={couponCodeInput}
-                          onChange={(e) => setCouponCodeInput(e.target.value)}
-                          className="flex-1 bg-white border border-pahadi-border rounded-xl px-3 py-2 text-xs uppercase focus:ring-1 focus:ring-pahadi-green"
-                        />
-                        <button type="submit" className="bg-pahadi-brown text-white px-3.5 py-2 rounded-xl text-xs font-bold uppercase hover:bg-pahadi-brown-dark">
-                          Apply
-                        </button>
-                      </div>
-                      {couponFeedback && (
-                        <p className={`text-[11px] ${couponFeedback.success ? 'text-emerald-700 font-bold' : 'text-pahadi-red'}`}>
-                          {couponFeedback.text}
-                        </p>
+                    <div className="space-y-2">
+                      <form onSubmit={handleCouponApply} className="space-y-1">
+                        <div className="flex space-x-2">
+                          <input
+                            type="text"
+                            placeholder="Enter coupon code"
+                            value={couponCodeInput}
+                            onChange={(e) => setCouponCodeInput(e.target.value)}
+                            className="flex-1 bg-white border border-pahadi-border rounded-xl px-3 py-2 text-xs uppercase focus:ring-1 focus:ring-pahadi-green"
+                          />
+                          <button type="submit" className="bg-pahadi-brown text-white px-3.5 py-2 rounded-xl text-xs font-bold uppercase hover:bg-pahadi-brown-dark">
+                            Apply
+                          </button>
+                        </div>
+                        {couponFeedback && (
+                          <p className={`text-[11px] ${couponFeedback.success ? 'text-emerald-700 font-bold' : 'text-pahadi-red'}`}>
+                            {couponFeedback.text}
+                          </p>
+                        )}
+                      </form>
+                      {availableCoupons.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {availableCoupons.map(c => {
+                            const label =
+                              c.discountType === 'free_shipping'
+                                ? 'FREE SHIP'
+                                : c.discountType === 'flat'
+                                ? `₹${c.discountValue} OFF`
+                                : `${c.discountValue || c.discountPercent || 0}% OFF`;
+                            return (
+                              <button
+                                key={c.code}
+                                type="button"
+                                onClick={() => {
+                                  const res = applyCoupon(c.code);
+                                  setCouponFeedback({ success: res.success, text: res.message });
+                                }}
+                                className="bg-pahadi-sand/60 hover:bg-emerald-50 border border-pahadi-border text-pahadi-green text-[10px] font-mono font-bold px-2 py-0.5 rounded-full"
+                              >
+                                {c.code} ({label})
+                              </button>
+                            );
+                          })}
+                        </div>
                       )}
-                    </form>
+                    </div>
                   )}
                 </div>
+
+                {/* Free Delivery Hint (Prepaid) */}
+                {!isServiceOnlyCart && paymentMethod === 'Razorpay' && amountNeededForFreeDelivery > 0 && (
+                  <div className="bg-amber-50 border border-amber-300 p-2.5 rounded-xl text-[11px] text-amber-950 font-semibold">
+                    🚚 Add <strong className="text-pahadi-green">₹{amountNeededForFreeDelivery}</strong> more to unlock <strong>FREE Delivery</strong> (Save ₹{STANDARD_SHIPPING_FEE})!
+                  </div>
+                )}
+                {!isServiceOnlyCart && paymentMethod === 'Razorpay' && subtotal >= FREE_SHIPPING_THRESHOLD && (
+                  <div className="bg-emerald-50 border border-emerald-200 p-2.5 rounded-xl text-[11px] text-emerald-900 font-semibold">
+                    🎉 FREE Delivery unlocked! Shipping stays <strong>₹0</strong> even after coupon discount.
+                  </div>
+                )}
 
                 {/* Loyalty Credit Points Widget */}
                 {user ? (
@@ -1245,7 +1386,9 @@ export default function CheckoutPage() {
                   </div>
 
                   <div className="flex justify-between">
-                    <span className="text-pahadi-charcoal-muted">Shipping Fee</span>
+                    <span className="text-pahadi-charcoal-muted">
+                      {paymentMethod === 'COD' ? `COD Shipping Advance (${totalProductUnits}×₹${COD_ADVANCE_PER_ITEM})` : 'Shipping Fee'}
+                    </span>
                     <span className="font-bold">
                       {calculatedShippingFee === 0 ? (
                         <strong className="text-emerald-700 uppercase font-bold">FREE</strong>
@@ -1265,19 +1408,19 @@ export default function CheckoutPage() {
                       <div className="flex items-center justify-between text-amber-950 font-bold">
                         <span className="flex items-center space-x-1">
                           <CreditCard className="w-3.5 h-3.5 text-amber-700" />
-                          <span>Pay Online Now (Token Advance):</span>
+                          <span>Pay Online Now ({totalProductUnits}×₹{COD_ADVANCE_PER_ITEM} Shipping):</span>
                         </span>
                         <span className="font-mono text-sm text-amber-900 font-extrabold">₹{codAdvanceAmount}</span>
                       </div>
                       <div className="flex items-center justify-between text-pahadi-green font-bold border-t border-amber-200/80 pt-2">
                         <span className="flex items-center space-x-1">
                           <Truck className="w-3.5 h-3.5 text-pahadi-green" />
-                          <span>Pay Cash on Delivery:</span>
+                          <span>Pay to Delivery Agent (COD):</span>
                         </span>
                         <span className="font-mono text-sm text-pahadi-green font-extrabold">₹{codRemainingCash}</span>
                       </div>
                       <p className="text-[10px] text-amber-800/80 leading-tight pt-1">
-                        * Paying ₹130 in advance validates your order and dispatch. Balance ₹{codRemainingCash} is collected in cash upon delivery.
+                        * ₹{COD_ADVANCE_PER_ITEM} shipping advance per product unit confirms your order online. Remaining ₹{codRemainingCash} is paid to the delivery agent.
                       </p>
                     </div>
                   )}

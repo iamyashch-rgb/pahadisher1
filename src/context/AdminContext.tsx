@@ -341,6 +341,17 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [ordersList]);
 
+  const syncLocalCoupons = React.useCallback((next: Coupon[]) => {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('pahadi_coupons', JSON.stringify(next));
+        window.dispatchEvent(new Event('pahadi:coupons-updated'));
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, []);
+
   const refreshDbCollections = React.useCallback(async () => {
     try {
       const collections = await dbFetchAllCollections();
@@ -348,7 +359,24 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (collections.products?.length) setProductsList(collections.products);
         if (collections.orders?.length) setOrdersList(collections.orders);
         if (collections.reviews?.length) setReviewsList(collections.reviews);
-        if (collections.coupons?.length) setCouponsList(collections.coupons);
+        if (Array.isArray(collections.coupons)) {
+          setCouponsList(collections.coupons);
+          syncLocalCoupons(collections.coupons);
+        } else {
+          // Public storefront: load ONLY active server-backed coupons
+          try {
+            const cRes = await fetch('/api/coupons/active', { cache: 'no-store' });
+            if (cRes.ok) {
+              const cData = await cRes.json();
+              if (cData.success && Array.isArray(cData.coupons)) {
+                setCouponsList(cData.coupons);
+                syncLocalCoupons(cData.coupons);
+              }
+            }
+          } catch {
+            // ignore coupon fetch error
+          }
+        }
         if (collections.blog_posts?.length) setBlogPostsList(collections.blog_posts);
         if (collections.categories?.length) setCategoriesList(collections.categories);
         if (collections.store_settings) setStoreSettings(prev => ({ ...prev, ...collections.store_settings }));
@@ -359,7 +387,7 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {
       // ignore initial sync warning
     }
-  }, []);
+  }, [syncLocalCoupons]);
 
   // Verify admin session from HttpOnly server cookie on mount
   useEffect(() => {
@@ -681,17 +709,29 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const addCoupon = (coupon: Coupon) => {
-    setCouponsList(prev => [coupon, ...prev]);
+    setCouponsList(prev => {
+      const updated = [coupon, ...prev];
+      syncLocalCoupons(updated);
+      return updated;
+    });
     dbSaveCoupon(coupon);
   };
 
   const updateCoupon = (coupon: Coupon) => {
-    setCouponsList(prev => prev.map(c => c.id === coupon.id ? coupon : c));
+    setCouponsList(prev => {
+      const updated = prev.map(c => c.id === coupon.id ? coupon : c);
+      syncLocalCoupons(updated);
+      return updated;
+    });
     dbSaveCoupon(coupon);
   };
 
   const deleteCoupon = (id: string) => {
-    setCouponsList(prev => prev.filter(c => c.id !== id));
+    setCouponsList(prev => {
+      const updated = prev.filter(c => c.id !== id);
+      syncLocalCoupons(updated);
+      return updated;
+    });
     dbDeleteCoupon(id);
   };
 
@@ -706,6 +746,7 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
       const target = updated.find(c => c.id === id);
       if (target) dbSaveCoupon(target);
+      syncLocalCoupons(updated);
       return updated;
     });
   };

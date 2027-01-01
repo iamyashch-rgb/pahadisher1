@@ -8,6 +8,7 @@ import {
   ArrowRight, Mountain, CheckCircle2, AlertCircle 
 } from 'lucide-react';
 import { useCustomerAuth } from '@/context/CustomerAuthContext';
+import { sanitizePhoneInput, validateIndianPhone } from '@/utils/phoneValidation';
 
 export default function SignupPage() {
   const router = useRouter();
@@ -43,6 +44,14 @@ export default function SignupPage() {
     if (!signupName.trim() || !signupEmail.trim()) {
       setError('Please complete all required fields (Name & Email).');
       return;
+    }
+
+    if (signupPhone.trim()) {
+      const check = validateIndianPhone(signupPhone);
+      if (!check.valid) {
+        setError(check.error || 'Please enter a valid 10-digit Indian mobile number.');
+        return;
+      }
     }
 
     if (signupPassword && signupPassword !== signupConfirmPassword) {
@@ -169,8 +178,8 @@ export default function SignupPage() {
                 type="tel"
                 maxLength={10}
                 value={signupPhone}
-                onChange={(e) => setSignupPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                placeholder="10-digit mobile number"
+                onChange={(e) => setSignupPhone(sanitizePhoneInput(e.target.value))}
+                placeholder="10-digit mobile (6-9xxxxxxxxx)"
                 className="w-full bg-[#FAF6F0] border border-[#E5DFC9] rounded-xl pl-10 pr-4 py-3 text-xs text-[#1C241E] focus:outline-none focus:ring-2 focus:ring-[#D49B35]"
               />
               <Phone className="w-4 h-4 text-[#664936] absolute left-3.5 top-3.5" />

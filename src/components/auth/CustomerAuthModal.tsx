@@ -9,6 +9,7 @@ import {
   ArrowRight, KeyRound, Sparkles, CheckCircle2, AlertCircle 
 } from 'lucide-react';
 import { useCustomerAuth } from '@/context/CustomerAuthContext';
+import { sanitizePhoneInput, validateIndianPhone } from '@/utils/phoneValidation';
 
 interface CustomerAuthModalProps {
   isOpen: boolean;
@@ -114,6 +115,14 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     if (!signupName.trim() || !signupEmail.trim()) {
       setError('Please fill in your name and email address.');
       return;
+    }
+
+    if (signupPhone.trim()) {
+      const check = validateIndianPhone(signupPhone);
+      if (!check.valid) {
+        setError(check.error || 'Please enter a valid 10-digit Indian mobile number.');
+        return;
+      }
     }
 
     if (signupPassword && signupPassword !== signupConfirmPassword) {
@@ -408,8 +417,8 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                     type="tel"
                     maxLength={10}
                     value={signupPhone}
-                    onChange={(e) => setSignupPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                    placeholder="10-digit mobile number"
+                    onChange={(e) => setSignupPhone(sanitizePhoneInput(e.target.value))}
+                    placeholder="10-digit mobile (6-9xxxxxxxxx)"
                     className="w-full bg-white border border-[#E5DFC9] rounded-xl pl-10 pr-4 py-2.5 text-xs text-[#1C241E] focus:outline-none focus:ring-2 focus:ring-[#D49B35]"
                   />
                   <Phone className="w-4 h-4 text-[#664936] absolute left-3.5 top-3" />
