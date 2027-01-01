@@ -711,28 +711,40 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const addCoupon = (coupon: Coupon) => {
     setCouponsList(prev => {
       const updated = [coupon, ...prev];
-      syncLocalCoupons(updated);
+      if (typeof window !== 'undefined') {
+        try { localStorage.setItem('pahadi_coupons', JSON.stringify(updated)); } catch {}
+      }
       return updated;
     });
-    dbSaveCoupon(coupon);
+    dbSaveCoupon(coupon).finally(() => {
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('pahadi:coupons-updated'));
+    });
   };
 
   const updateCoupon = (coupon: Coupon) => {
     setCouponsList(prev => {
       const updated = prev.map(c => c.id === coupon.id ? coupon : c);
-      syncLocalCoupons(updated);
+      if (typeof window !== 'undefined') {
+        try { localStorage.setItem('pahadi_coupons', JSON.stringify(updated)); } catch {}
+      }
       return updated;
     });
-    dbSaveCoupon(coupon);
+    dbSaveCoupon(coupon).finally(() => {
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('pahadi:coupons-updated'));
+    });
   };
 
   const deleteCoupon = (id: string) => {
     setCouponsList(prev => {
       const updated = prev.filter(c => c.id !== id);
-      syncLocalCoupons(updated);
+      if (typeof window !== 'undefined') {
+        try { localStorage.setItem('pahadi_coupons', JSON.stringify(updated)); } catch {}
+      }
       return updated;
     });
-    dbDeleteCoupon(id);
+    dbDeleteCoupon(id).finally(() => {
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('pahadi:coupons-updated'));
+    });
   };
 
   const toggleCouponStatus = (id: string) => {
@@ -745,8 +757,14 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return c;
       });
       const target = updated.find(c => c.id === id);
-      if (target) dbSaveCoupon(target);
-      syncLocalCoupons(updated);
+      if (typeof window !== 'undefined') {
+        try { localStorage.setItem('pahadi_coupons', JSON.stringify(updated)); } catch {}
+      }
+      if (target) {
+        dbSaveCoupon(target).finally(() => {
+          if (typeof window !== 'undefined') window.dispatchEvent(new Event('pahadi:coupons-updated'));
+        });
+      }
       return updated;
     });
   };

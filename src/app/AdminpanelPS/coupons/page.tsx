@@ -8,6 +8,12 @@ import {
 import { useAdmin, Coupon } from '@/context/AdminContext';
 import { CouponDiscountType } from '@/types';
 
+function getDefaultExpiryDate(): string {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() + 1);
+  return d.toISOString().split('T')[0];
+}
+
 export default function AdminCouponsPage() {
   const { coupons, addCoupon, updateCoupon, deleteCoupon, toggleCouponStatus, products } = useAdmin();
   const [filterStatus, setFilterStatus] = useState<string>('All');
@@ -23,7 +29,7 @@ export default function AdminCouponsPage() {
   const [minOrderAmount, setMinOrderAmount] = useState<number>(999);
   const [maxDiscount, setMaxDiscount] = useState<number | ''>(500);
   const [startDate, setStartDate] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [expiryDate, setExpiryDate] = useState<string>('2026-12-31');
+  const [expiryDate, setExpiryDate] = useState<string>(getDefaultExpiryDate);
   const [usageLimit, setUsageLimit] = useState<number>(500);
   const [perCustomerLimit, setPerCustomerLimit] = useState<number>(2);
   const [description, setDescription] = useState<string>('');
@@ -58,7 +64,7 @@ export default function AdminCouponsPage() {
     setMinOrderAmount(999);
     setMaxDiscount(500);
     setStartDate(new Date().toISOString().split('T')[0]);
-    setExpiryDate('2026-12-31');
+    setExpiryDate(getDefaultExpiryDate());
     setUsageLimit(500);
     setPerCustomerLimit(2);
     setDescription('');
@@ -75,7 +81,8 @@ export default function AdminCouponsPage() {
     setMinOrderAmount(c.minOrderAmount || 0);
     setMaxDiscount(c.maxDiscount !== undefined ? c.maxDiscount : '');
     setStartDate(c.startDate || new Date().toISOString().split('T')[0]);
-    setExpiryDate(c.expiryDate || '2026-12-31');
+    const todayStr = new Date().toISOString().split('T')[0];
+    setExpiryDate(c.expiryDate && c.expiryDate >= todayStr ? c.expiryDate : getDefaultExpiryDate());
     setUsageLimit(c.usageLimit || 500);
     setPerCustomerLimit(c.perCustomerLimit || 1);
     setDescription(c.description || '');
@@ -235,14 +242,18 @@ export default function AdminCouponsPage() {
 
                   <span
                     className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                      c.status === 'Active'
+                      c.expiryDate && c.expiryDate < new Date().toISOString().split('T')[0]
+                        ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                        : c.status === 'Active'
                         ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
                         : c.status === 'Expired'
                         ? 'bg-amber-100 text-amber-900 border border-amber-300'
                         : 'bg-rose-100 text-rose-800 border border-rose-300'
                     }`}
                   >
-                    {c.status}
+                    {c.expiryDate && c.expiryDate < new Date().toISOString().split('T')[0]
+                      ? 'Expired'
+                      : c.status}
                   </span>
                 </div>
 
