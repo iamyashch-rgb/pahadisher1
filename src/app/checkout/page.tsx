@@ -124,8 +124,8 @@ export default function CheckoutPage() {
   const prepaidShippingFee = qualifiesForPrepaidFreeShipping ? 0 : STANDARD_SHIPPING_FEE;
   const amountNeededForFreeDelivery = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal);
 
-  // Case 2 (COD): ₹130 per product unit paid in advance online via Razorpay
-  const codAdvanceAmount = isServiceOnlyCart ? 0 : totalProductUnits * COD_ADVANCE_PER_ITEM;
+  // Case 2 (COD): Flat ₹130 shipping advance per order (regardless of item count to the same address)
+  const codAdvanceAmount = isServiceOnlyCart ? 0 : COD_ADVANCE_PER_ITEM;
   const calculatedShippingFee = paymentMethod === 'COD' ? codAdvanceAmount : prepaidShippingFee;
   const isCodAllowed = isServiceOnlyCart ? false : shippingResult.isCodAvailable;
   const codHandlingFee = 0;
@@ -311,7 +311,7 @@ export default function CheckoutPage() {
               // Server Signature Verified! Commit reservation & finalize order
               commitReservation(cartItems, verifyData.orderNumber);
               const payMethodName = isCodAdvance
-                ? `Cash on Delivery (₹${amountToCharge} Advance Paid Online [${totalProductUnits}×₹${COD_ADVANCE_PER_ITEM}], ₹${codRemainingCash} Due on Delivery)`
+                ? `Cash on Delivery (₹${amountToCharge} Advance Paid Online, ₹${codRemainingCash} Due on Delivery)`
                 : 'Razorpay (UPI / Cards / NetBanking)';
               finalizeOrder(
                 payMethodName as any,
@@ -1091,7 +1091,7 @@ export default function CheckoutPage() {
                             </span>
                             {isCodAllowed && (
                               <span className="bg-amber-100 text-amber-900 border border-amber-300 text-[9px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
-                                Pay ₹{codAdvanceAmount} Advance ({totalProductUnits}×₹{COD_ADVANCE_PER_ITEM})
+                                Pay ₹{codAdvanceAmount} Advance
                               </span>
                             )}
                             {!isCodAllowed && (
@@ -1105,7 +1105,7 @@ export default function CheckoutPage() {
                               ? 'Not available for digital payment verification service. Payment goes directly online via Razorpay.'
                               : !isCodAllowed
                               ? shippingResult.codReason
-                              : `₹${COD_ADVANCE_PER_ITEM} shipping advance per item (${totalProductUnits} item${totalProductUnits > 1 ? 's' : ''} = ₹${codAdvanceAmount}) paid online now to confirm order. Remaining ₹${codRemainingCash} payable to delivery agent!`}
+                              : `Flat ₹${COD_ADVANCE_PER_ITEM} shipping advance paid online once per order (${totalProductUnits} item${totalProductUnits > 1 ? 's' : ''} to the same address). Remaining ₹${codRemainingCash} payable to delivery agent!`}
                           </span>
                         </div>
                       </div>
@@ -1387,7 +1387,7 @@ export default function CheckoutPage() {
 
                   <div className="flex justify-between">
                     <span className="text-pahadi-charcoal-muted">
-                      {paymentMethod === 'COD' ? `COD Shipping Advance (${totalProductUnits}×₹${COD_ADVANCE_PER_ITEM})` : 'Shipping Fee'}
+                      {paymentMethod === 'COD' ? 'COD Shipping Advance (Per Order)' : 'Shipping Fee'}
                     </span>
                     <span className="font-bold">
                       {calculatedShippingFee === 0 ? (
@@ -1408,7 +1408,7 @@ export default function CheckoutPage() {
                       <div className="flex items-center justify-between text-amber-950 font-bold">
                         <span className="flex items-center space-x-1">
                           <CreditCard className="w-3.5 h-3.5 text-amber-700" />
-                          <span>Pay Online Now ({totalProductUnits}×₹{COD_ADVANCE_PER_ITEM} Shipping):</span>
+                          <span>Pay Online Now (Shipping Advance):</span>
                         </span>
                         <span className="font-mono text-sm text-amber-900 font-extrabold">₹{codAdvanceAmount}</span>
                       </div>
@@ -1420,7 +1420,7 @@ export default function CheckoutPage() {
                         <span className="font-mono text-sm text-pahadi-green font-extrabold">₹{codRemainingCash}</span>
                       </div>
                       <p className="text-[10px] text-amber-800/80 leading-tight pt-1">
-                        * ₹{COD_ADVANCE_PER_ITEM} shipping advance per product unit confirms your order online. Remaining ₹{codRemainingCash} is paid to the delivery agent.
+                        * Flat ₹{COD_ADVANCE_PER_ITEM} shipping advance per order confirms your dispatch online. Remaining ₹{codRemainingCash} is paid to the delivery agent.
                       </p>
                     </div>
                   )}
